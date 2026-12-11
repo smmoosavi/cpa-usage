@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "bun run collect.ts"
+    "start": "bun run collect.ts",
+    "aggregate": "bun run aggregate.ts",
+    "test": "bun test"
   }
 }
