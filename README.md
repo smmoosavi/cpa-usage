@@ -8,11 +8,12 @@ Set `MANAGEMENT_PASSWORD` in `.env` (see `.env.example`), then run:
 bun start
 ```
 
-Bun loads `.env` automatically. The collector requests the local CPA usage queue
-immediately, then every 10 seconds, and exits when the endpoint returns an empty
-array. Run it again whenever you want to drain newly queued usage.
+Bun loads `.env` automatically. The collector drains the local CPA usage queue
+immediately, fetching batches without a delay until the endpoint returns an empty
+array. It then waits 10 seconds and drains the queue again, repeating continuously.
+Press Ctrl+C to stop.
 
-Every successful response, including the final empty array, is saved verbatim to
+Every successful response, including empty arrays, is saved verbatim to
 a separate timestamped JSON file in `usage/`. Files are saved before parsing.
 Both `.env` and `usage/` are ignored by Git.
 

@@ -15,7 +15,6 @@ async function main() {
   await mkdir(directory, { recursive: true });
 
   while (true) {
-    const started = Date.now();
     const response = await fetch(url, {
       headers: { Authorization: `Bearer ${password}` },
       signal: AbortSignal.timeout(30_000),
@@ -35,11 +34,9 @@ async function main() {
     }
     console.log(`Saved ${items.length} item(s) to ${path}`);
     if (items.length === 0) {
-      console.log("Queue is empty. Done.");
-      return;
+      console.log(`Queue is empty. Waiting ${interval / 1000} seconds.`);
+      await Bun.sleep(interval);
     }
-
-    await Bun.sleep(Math.max(0, interval - (Date.now() - started)));
   }
 }
 
