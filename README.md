@@ -41,7 +41,7 @@ bun run aggregate
 Reads saved JSON arrays in `CPA_USAGE_DIR` (default `usage/`) and writes:
 
 - `report/usages.json`: extracted request data with credentials, identifiers, and headers excluded.
-- `report/summary.json`: overall totals and breakdowns by model, provider, and UTC day.
+- `report/summary.json`: overall totals and breakdowns by model, provider, UTC day, and UTC hour.
 - `report/index.html`: a self-contained HTML report; open directly in a browser.
 
 Open **`report/index.html`** for the populated report. Its data, styles, and scripts
@@ -52,7 +52,11 @@ The root **`report.html`** also works as an offline viewer. Use **Open JSON** or
 snapshot; select multiple files together to combine batches. **Download HTML**
 saves a standalone copy containing the loaded data, with credentials and headers
 excluded. The viewer includes search, model/provider/status/date filters, token
-charts, pagination, and light/dark themes. Empty and invalid inputs show a clear
+charts, pagination, and light/dark themes. Daily and hourly stacked bar charts
+split uncached input, cache reads, cache writes, and output. Hourly buckets include
+the date; empty periods between observations show zero usage. Hover a bar for exact
+counts. All existing model, provider, status, search, and date filters apply to
+both charts. Empty and invalid inputs show a clear
 message.
 
 No server, network requests, or dependencies are required. Reports are snapshots:
@@ -65,7 +69,10 @@ bun run aggregate ./usage ./report
 
 Every saved entry counts once, including failures; entries are not deduplicated.
 Canonical `token_breakdown` counts take precedence over legacy `tokens` fields.
-Cache reads and reasoning are subsets, not extra tokens to add to totals. Missing
+Cache reads/writes are input subsets, and reasoning is part of output; stacks do
+not add these counts twice. Uncached input uses the canonical breakdown or falls
+back to input minus cache reads/writes. Unclassified totals appear as Other tokens.
+Older extracted JSON files still work; missing components are derived when possible. Missing
 token counts count as zero; missing latency values are excluded from averages.
 Dates are normalized to UTC. Invalid dates appear as Unknown and are excluded by
 date filters. Malformed files or non-object entries are skipped with warnings in

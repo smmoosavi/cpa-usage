@@ -11,7 +11,7 @@
   --background: #f5f7fa; --foreground: #182332; --muted: #6b7788;
   --card: #ffffff; --secondary: #eef2f6; --border: #e3e8ef;
   --primary: #087c67; --accent: #e8f5ee; --destructive: #bf4255;
-  --chart-1: #18967c; --chart-2: #6684d4; --chart-3: #c79249;
+  --chart-1: #18967c; --chart-2: #6684d4; --chart-3: #c79249; --chart-4: #aa72c8; --chart-5: #8290a2;
   --radius: 14px; --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "SFMono-Regular", Consolas, monospace;
 }
@@ -20,7 +20,7 @@
   --background: #10151c; --foreground: #e3eaf3; --muted: #8e9caf;
   --card: #171e28; --secondary: #202a37; --border: #2a3443;
   --primary: #67d7b4; --accent: #203b33; --destructive: #f18a9a;
-  --chart-1: #67d7b4; --chart-2: #91aaf0; --chart-3: #e4b46a;
+  --chart-1: #67d7b4; --chart-2: #91aaf0; --chart-3: #e4b46a; --chart-4: #cb9ce8; --chart-5: #a4afbd;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -58,16 +58,24 @@ p { margin: 0; }
 .filters label.search { flex: 1.5; }
 .filters input, .filters select { width: 100%; font-size: 12px; min-height: 38px; }
 .filters button { font-size: 12px; min-height: 38px; }
-.charts { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; margin: 20px 0; }
+.charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 20px 0; }
+.model-panel { grid-column: 1 / -1; }
+.model-panel .chart { height: auto; max-height: 240px; }
 .panel { overflow: hidden; }
 .section-head { justify-content: space-between; padding: 18px 20px; flex-wrap: wrap; }
 .section-note { font-size: 11px; color: var(--muted); }
 .chart { padding: 0 20px 20px; height: 240px; overflow: auto; }
-#activity { display: flex; flex-direction: column; }
+.activity-chart { display: flex; flex-direction: column; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 0 20px 12px; color: var(--muted); font-size: 10px; }
+.legend-item { display: inline-flex; gap: 5px; align-items: center; }
+.swatch { display: inline-block; height: 8px; width: 8px; border-radius: 2px; }
 .activity-bars { display: flex; flex: 1; align-items: stretch; gap: 12px; min-height: 125px; padding-top: 16px; }
-.day { flex: 1; min-width: 44px; display: flex; flex-direction: column; align-items: center; justify-content: end; gap: 8px; }
+.day { flex: 1; min-width: 68px; display: flex; flex-direction: column; align-items: center; justify-content: end; gap: 8px; }
 .day-track { height: 134px; width: 100%; display: flex; align-items: end; justify-content: center; border-bottom: 1px solid var(--border); }
-.day-bar { width: min(60%, 64px); border-radius: 5px 5px 0 0; background: var(--chart-1); min-height: 2px; }
+.day-bar { width: min(60%, 64px); border-radius: 5px 5px 0 0; overflow: hidden; display: flex; flex-direction: column-reverse; }
+.stack-segment { width: 100%; flex-shrink: 0; }
+.day-label { white-space: pre-line; text-align: center; }
+.day:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; border-radius: 4px; }
 .day span, .axis-label { font: 10px var(--font-mono); color: var(--muted); }
 .day .day-value { color: var(--foreground); }
 .model-row { margin: 12px 0 20px; }
@@ -133,8 +141,9 @@ details p { margin-top: 10px; max-width: 850px; }
     <button id="reset">Reset</button>
   </div>
   <div class="charts">
-    <section class="panel"><div class="section-head"><h2>Token activity</h2><span class="section-note">Daily totals · UTC</span></div><div class="chart" id="activity"></div></section>
-    <section class="panel"><div class="section-head"><h2>Usage by model</h2><span class="section-note">Total tokens</span></div><div class="chart" id="models"></div></section>
+    <section class="panel"><div class="section-head"><h2>Tokens per day</h2><span class="section-note">Daily totals · UTC</span></div><div class="chart-legend" id="daily-legend"></div><div class="chart activity-chart" id="activity"></div></section>
+    <section class="panel"><div class="section-head"><h2>Tokens per hour</h2><span class="section-note">Hourly totals · UTC</span></div><div class="chart-legend" id="hourly-legend"></div><div class="chart activity-chart" id="hourly"></div></section>
+    <section class="panel model-panel"><div class="section-head"><h2>Usage by model</h2><span class="section-note">Total tokens</span></div><div class="chart" id="models"></div></section>
   </div>
   <section class="panel">
     <div class="section-head"><h2>Request history <span class="muted" id="request-count"></span></h2><span class="section-note">Newest first · UTC</span></div>
@@ -142,7 +151,7 @@ details p { margin-top: 10px; max-width: 850px; }
     <div class="table-wrap"><table><thead><tr><th>Time · UTC</th><th>Model / provider</th><th>Status</th><th>Input</th><th>Output</th><th>Cache read</th><th>Reasoning</th><th>Total</th><th>Latency</th><th>TTFT</th></tr></thead><tbody id="requests"></tbody></table></div>
     <div class="pager"><span id="page" aria-live="polite"></span><div class="actions"><button id="previous">← Previous</button><button id="next">Next →</button></div></div>
   </section>
-  <details><summary>About these numbers</summary><p>Cache reads and reasoning are subsets of input and output tokens. They are not added again to total tokens. Missing token counts count as zero; averages exclude missing latency measurements. Every saved entry is counted, with no deduplication or pricing estimates. Date filters use UTC and exclude requests with unknown timestamps. This is a snapshot, not a live feed.</p></details>
+  <details><summary>About these numbers</summary><p>Stacked bars separate uncached input, cache reads, cache writes, and output. Reasoning is included in output, not added again. Uncached input uses the reported breakdown when available; otherwise it is input minus cache reads and writes. Other tokens covers unclassified usage. Hover or focus a bar for exact counts. Hourly buckets include the date and use UTC; hours from different days are kept separate. Missing token counts count as zero; averages exclude missing latency measurements. Every saved entry is counted, with no deduplication or pricing estimates. Date filters use UTC and exclude requests with unknown timestamps. This is a snapshot, not a live feed.</p></details>
   <details id="warning-panel" hidden><summary id="warning-count">Skipped data</summary><p id="warnings"></p></details>
 </section>
 <footer class="footer"><span>CPA usage · Local data, local insights.</span><span>No server. No external dependencies. Works offline.</span></footer>
@@ -169,13 +178,16 @@ details p { margin-top: 10px; max-width: 850px; }
     const tokens = raw.tokens ?? {}, breakdown = raw.token_breakdown ?? {};
     const input = numeric(breakdown.input?.total_tokens, tokens.input_tokens, raw.input) ?? 0;
     const output = numeric(breakdown.output?.total_tokens, tokens.output_tokens, raw.output) ?? 0;
+    const total = numeric(breakdown.total_tokens, tokens.total_tokens, raw.total) ?? input + output;
+    const cached = numeric(breakdown.input?.cache_read_tokens, tokens.cache_read_tokens, tokens.cached_tokens, raw.cached) ?? 0;
+    const cacheWrite = numeric(breakdown.input?.cache_write_tokens, tokens.cache_creation_tokens, raw.cacheWrite) ?? 0;
     const time = typeof raw.timestamp === 'string' ? Date.parse(raw.timestamp) : NaN;
     return {
       timestamp: Number.isFinite(time) ? new Date(time).toISOString() : null,
       model: label(raw.model), provider: label(raw.provider), failed: raw.failed === true,
-      input, output, total: numeric(breakdown.total_tokens, tokens.total_tokens, raw.total) ?? input + output,
-      cached: numeric(breakdown.input?.cache_read_tokens, tokens.cache_read_tokens, tokens.cached_tokens, raw.cached) ?? 0,
-      cacheWrite: numeric(breakdown.input?.cache_write_tokens, tokens.cache_creation_tokens, raw.cacheWrite) ?? 0,
+      input, output, total, cached, cacheWrite,
+      uncached: numeric(breakdown.input?.uncached_tokens, raw.uncached) ?? Math.max(0, input - cached - cacheWrite),
+      unclassified: numeric(breakdown.unclassified_tokens, raw.unclassified) ?? Math.max(0, total - input - output),
       reasoning: numeric(breakdown.output?.reasoning_tokens, tokens.reasoning_tokens, raw.reasoning) ?? 0,
       latency: numeric(raw.latency_ms, raw.latency), ttft: numeric(raw.ttft_ms, raw.ttft),
     };
@@ -206,9 +218,9 @@ details p { margin-top: 10px; max-width: 850px; }
     update();
   }
   function aggregate(rows) {
-    const totals = { input: 0, output: 0, total: 0, cached: 0, cacheWrite: 0, reasoning: 0, failures: 0 };
+    const totals = { input: 0, output: 0, total: 0, cached: 0, cacheWrite: 0, uncached: 0, unclassified: 0, reasoning: 0, failures: 0 };
     let latency = 0, count = 0;
-    for (const row of rows) { for (const key of ['input','output','total','cached','cacheWrite','reasoning']) totals[key] += row[key]; totals.failures += Number(row.failed); if (row.latency !== null) { latency += row.latency; count++; } }
+    for (const row of rows) { for (const key of ['input','output','total','cached','cacheWrite','uncached','unclassified','reasoning']) totals[key] += row[key]; totals.failures += Number(row.failed); if (row.latency !== null) { latency += row.latency; count++; } }
     return { ...totals, averageLatency: count ? latency / count : null };
   }
   function groups(key) {
@@ -216,18 +228,66 @@ details p { margin-top: 10px; max-width: 850px; }
     for (const row of filtered) { const name = key(row); result.set(name, (result.get(name) ?? 0) + row.total); }
     return [...result];
   }
-  function charts() {
-    const days = groups(row => row.timestamp?.slice(0,10) ?? 'Unknown').sort((a,b) => a[0].localeCompare(b[0]));
-    $('activity').replaceChildren(); $('models').replaceChildren();
-    if (!filtered.length) { $('activity').append(make('p', 'No requests match your filters.', 'no-results')); $('models').append(make('p', 'No model usage to show.', 'no-results')); return; }
-    const maxDay = days.reduce((max, [,value]) => Math.max(max, value), 1);
-    const bars = make('div', undefined, 'activity-bars');
-    for (const [day, value] of days) {
-      const column = make('div', undefined, 'day'), track = make('div', undefined, 'day-track'), bar = make('div', undefined, 'day-bar');
-      bar.style.height = `${Math.max(1, value / maxDay * 100)}%`; column.title = `${day}: ${full(value)} tokens`;
-      track.append(bar); column.append(make('span', compact(value), 'day-value'), track, make('span', day === 'Unknown' ? day : day.slice(5))); bars.append(column);
+  const stackSeries = [
+    { key: 'uncached', label: 'Input (uncached)', color: 'var(--chart-1)' },
+    { key: 'cached', label: 'Cache read', color: 'var(--chart-2)' },
+    { key: 'cacheWrite', label: 'Cache write', color: 'var(--chart-3)' },
+    { key: 'output', label: 'Output', color: 'var(--chart-4)' },
+    { key: 'unclassified', label: 'Other tokens', color: 'var(--chart-5)' },
+  ];
+  function activityChart(id, hourly) {
+    const buckets = new Map();
+    const keyAt = timestamp => hourly ? timestamp.slice(0,13) + ':00:00Z' : timestamp.slice(0,10);
+    for (const row of filtered) {
+      const key = row.timestamp ? keyAt(row.timestamp) : 'Unknown';
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(row);
     }
-    $('activity').append(bars);
+    const known = [...buckets.keys()].filter(key => key !== 'Unknown').sort();
+    if (known.length) {
+      const asTime = key => Date.parse(hourly ? key : key + 'T00:00:00Z');
+      for (let time = asTime(known[0]), end = asTime(known.at(-1)); time <= end; time += hourly ? 3_600_000 : 86_400_000) {
+        const key = keyAt(new Date(time).toISOString());
+        if (!buckets.has(key)) buckets.set(key, []);
+      }
+    }
+    const entries = [...buckets].sort(([a],[b]) => a === 'Unknown' ? 1 : b === 'Unknown' ? -1 : a.localeCompare(b)).map(([key,rows]) => [key,aggregate(rows)]);
+    const stackTotal = totals => stackSeries.reduce((sum,series) => sum + totals[series.key], 0);
+    const max = entries.reduce((max,[,totals]) => Math.max(max,totals.total,stackTotal(totals)),1);
+    $(id).replaceChildren();
+    if (!entries.length) { $(id).append(make('p', 'No requests match your filters.', 'no-results')); return; }
+    const bars = make('div', undefined, 'activity-bars');
+    for (const [key,totals] of entries) {
+      const column = make('div', undefined, 'day'), track = make('div', undefined, 'day-track'), bar = make('div', undefined, 'day-bar');
+      const stack = stackTotal(totals);
+      const details = [key + (key === 'Unknown' ? '' : ' UTC'), 'Total: ' + full(totals.total), ...stackSeries.map(series => series.label + ': ' + full(totals[series.key]))].join('\n');
+      column.title = details; column.tabIndex = 0; column.setAttribute('role','img'); column.setAttribute('aria-label',details);
+      column.dataset.bucket = key; column.dataset.total = totals.total;
+      bar.style.height = (stack / max * 100) + '%';
+      for (const series of stackSeries) {
+        if (!totals[series.key]) continue;
+        const segment = make('div', undefined, 'stack-segment');
+        segment.style.height = (totals[series.key] / stack * 100) + '%'; segment.style.background = series.color;
+        segment.dataset.series = series.key; segment.dataset.tokens = totals[series.key];
+        segment.title = series.label + ': ' + full(totals[series.key]); bar.append(segment);
+      }
+      const label = key === 'Unknown' ? key : hourly ? key.slice(5,10) + '\n' + key.slice(11,16) : key;
+      track.append(bar); column.append(make('span',compact(totals.total),'day-value'),track,make('span',label,'day-label')); bars.append(column);
+    }
+    $(id).append(bars);
+  }
+  function charts() {
+    for (const id of ['daily-legend','hourly-legend']) {
+      $(id).replaceChildren();
+      for (const series of stackSeries) {
+        if (series.key === 'unclassified' && !filtered.some(row => row.unclassified)) continue;
+        const item = make('span',undefined,'legend-item'), swatch = make('span',undefined,'swatch');
+        swatch.style.background = series.color; item.append(swatch,make('span',series.label)); $(id).append(item);
+      }
+    }
+    activityChart('activity',false); activityChart('hourly',true);
+    $('models').replaceChildren();
+    if (!filtered.length) { $('models').append(make('p','No model usage to show.','no-results')); return; }
     const models = groups(row => row.model).sort((a,b) => b[1] - a[1]);
     const maxModel = models.reduce((max, [,value]) => Math.max(max, value), 1);
     const colors = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)'];
