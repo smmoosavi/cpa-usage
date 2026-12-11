@@ -7,3 +7,4 @@ report/
 node_modules/
 data/
 cpa-usage
+.cpa-build-*/

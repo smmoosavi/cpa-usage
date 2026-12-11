@@ -3,10 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "bun run collect.ts",
-    "aggregate": "bun run aggregate.ts",
-    "quota": "bun run quota.ts",
-    "quota:report": "bun run quota-report.ts",
+    "dev": "bun run src/dev.ts",
+    "start": "bun run src/dev.ts",
+    "build": "bun run scripts/build.ts",
     "test": "bun test"
   }
 }
