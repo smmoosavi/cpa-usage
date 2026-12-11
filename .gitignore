@@ -2,5 +2,6 @@
 .env.*
 !.env.example
 usage/
+quota/
 report/
 node_modules/
