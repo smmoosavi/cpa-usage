@@ -25,8 +25,10 @@ Optional environment variables:
 | `CPA_USAGE_DIR` | `usage` |
 | `CPA_USAGE_INTERVAL_MS` | `10000` |
 
-Request, storage, and unexpected response errors stop the collector with a nonzero
-exit code. Requests time out after 30 seconds. Responses already saved remain on
+Connection errors, timeouts, and unsuccessful HTTP responses are logged and retried
+after 10 seconds (or `CPA_USAGE_INTERVAL_MS`). Requests time out after 30 seconds.
+Storage and unexpected JSON response errors stop the collector with a nonzero
+exit code. Responses already saved remain on
 disk. If the endpoint removes items when fetched, an interruption between fetching
 and saving can lose that batch; the collector cannot make those two steps atomic.
 

@@ -15,15 +15,25 @@ async function main() {
   await mkdir(directory, { recursive: true });
 
   while (true) {
-    const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${password}` },
-      signal: AbortSignal.timeout(30_000),
-      redirect: "error",
-    });
-    if (!response.ok) throw new Error(`Queue request failed: HTTP ${response.status}`);
+    let raw: string;
+    try {
+      const response = await fetch(url, {
+        headers: { Authorization: `Bearer ${password}` },
+        signal: AbortSignal.timeout(30_000),
+        redirect: "error",
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error(`Queue request failed: HTTP ${response.status}`);
+      }
+      raw = await response.text();
+    } catch (error) {
+      console.error(`${error instanceof Error ? error.message : String(error)} Retrying in ${interval / 1000} seconds.`);
+      await Bun.sleep(interval);
+      continue;
+    }
 
     // Persist the original body before parsing; fetching may remove queued items.
-    const raw = await response.text();
     const filename = `${new Date().toISOString().replaceAll(":", "-")}-${crypto.randomUUID()}.json`;
     const path = join(directory, filename);
     await Bun.write(path, raw);
