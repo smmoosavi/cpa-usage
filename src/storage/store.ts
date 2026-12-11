@@ -78,7 +78,8 @@ export class Store {
     const hash = digest(raw);
     const previous = this.db.query("SELECT digest FROM sources WHERE kind=? AND name=?").get(kind, name) as { digest: string } | null;
     if (previous?.digest === hash) return;
-    const parsed: unknown = JSON.parse(raw);
+    let parsed:unknown;
+    try { parsed=JSON.parse(raw); } catch { throw new Error("Invalid raw JSON; source preserved on disk"); }
     let rows: Usage[] | QuotaPoint[];
     if (kind === "usage") {
       if (!Array.isArray(parsed)) throw new Error("Expected a usage array");
