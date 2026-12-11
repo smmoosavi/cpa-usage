@@ -38,7 +38,7 @@ test("collector retries unavailable endpoint, reset sockets, and HTTP errors, th
       times.push(Date.now()); requests++;
       if (requests === 1) { request.socket.destroy(); return; }
       if (requests === 2) { response.writeHead(503); response.end("unavailable"); return; }
-      response.end(requests === 3 ? raw : "[]");
+      response.end(requests === 3 ? raw : requests % 2 ? " [ \n ] " : "[]");
     });
     await new Promise<void>(resolve => server.listen(port, "127.0.0.1", resolve));
     await waitFor(() => output.includes("Queue is empty."));
@@ -50,9 +50,8 @@ test("collector retries unavailable endpoint, reset sockets, and HTTP errors, th
     expect(times[4] - times[3]).toBeGreaterThanOrEqual(30);
     const files = await readdir(directory);
     const bodies = await Promise.all(files.map(file => readFile(join(directory, file), "utf8")));
-    expect(bodies).toContain(raw);
-    expect(bodies).toContain("[]");
-    expect(bodies).not.toContain("unavailable");
+    expect(bodies).toEqual([raw]);
+    expect(output).not.toContain("Saved 0 item(s)");
   } finally {
     child.kill();
     await child.exited;

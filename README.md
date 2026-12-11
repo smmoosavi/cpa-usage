@@ -13,8 +13,9 @@ immediately, fetching batches without a delay until the endpoint returns an empt
 array. It then waits 10 seconds and drains the queue again, repeating continuously.
 Press Ctrl+C to stop.
 
-Every successful response, including empty arrays, is saved verbatim to
-a separate timestamped JSON file in `usage/`. Files are saved before parsing.
+Nonempty responses are saved verbatim to separate timestamped JSON files in
+`usage/`. Empty arrays are not saved. Invalid responses are preserved for inspection
+before the collector stops with an error.
 Both `.env` and `usage/` are ignored by Git.
 
 Optional environment variables:

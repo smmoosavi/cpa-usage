@@ -33,20 +33,24 @@ async function main() {
       continue;
     }
 
-    // Persist the original body before parsing; fetching may remove queued items.
+    let items: unknown;
+    try { items = JSON.parse(raw); }
+    catch { /* Preserve invalid responses below for inspection. */ }
+    if (Array.isArray(items) && items.length === 0) {
+      console.log(`Queue is empty. Waiting ${interval / 1000} seconds.`);
+      await Bun.sleep(interval);
+      continue;
+    }
+
+    // Preserve nonempty and invalid responses verbatim before further processing.
     const filename = `${new Date().toISOString().replaceAll(":", "-")}-${crypto.randomUUID()}.json`;
     const path = join(directory, filename);
     await Bun.write(path, raw);
 
-    const items: unknown = JSON.parse(raw);
     if (!Array.isArray(items)) {
       throw new Error(`Expected a JSON array; response saved to ${path}`);
     }
     console.log(`Saved ${items.length} item(s) to ${path}`);
-    if (items.length === 0) {
-      console.log(`Queue is empty. Waiting ${interval / 1000} seconds.`);
-      await Bun.sleep(interval);
-    }
   }
 }
 
