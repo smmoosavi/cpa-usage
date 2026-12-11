@@ -8,8 +8,8 @@ export function renderQuota(data:any,choices:any){
   $("windows").replaceChildren();let count=0;
   for(const rows of groups.values()){
     const latest=rows.at(-1),windows=windowsFor(rows);count+=windows.length;
-    windows.forEach((window:any,index:number)=>{const latest=window.points.at(-1),tr=make("tr"),previous=windows[index-1],delta=previous?window.start-previous.end:0,transition=!previous?"First observed":Math.abs(delta)<1000?"Continuous":delta<0?"Early reset":"Delayed start";for(const value of [latest.accountName+" / "+latest.scopeLabel,latest.kind,instant(window.start),instant(window.end),latest.remainingPercent===null?"Unknown":latest.remainingPercent.toFixed(1)+"%",full(window.points.length),transition])tr.append(make("td",value));$("windows").append(tr);});
+    windows.forEach((window:any,index:number)=>{const latest=window.points.at(-1),tr=make("tr"),previous=windows[index-1],delta=previous?window.start-previous.end:0,transition=!previous?"First observed":Math.abs(delta)<1000?"Continuous":delta<0?"Early reset":"Delayed start",headers=window.points.filter((point:any)=>point.source==="response-header").length;for(const value of [latest.accountName+" / "+latest.scopeLabel,latest.kind,instant(window.start),instant(window.end),latest.remainingPercent===null?"Unknown":latest.remainingPercent.toFixed(1)+"%",full(window.points.length),`${headers} headers · ${window.points.length-headers} API`,transition])tr.append(make("td",value));$("windows").append(tr);});
   }
-  if(!data.points.length){const tr=make("tr"),td=make("td","No observed windows.","no-results");td.colSpan=7;tr.append(td);$("windows").append(tr);}
+  if(!data.points.length){const tr=make("tr"),td=make("td","No observed windows.","no-results");td.colSpan=8;tr.append(td);$("windows").append(tr);}
   const latest=data.points.at(-1);cards("quota-cards",[["Accounts",full(new Set(data.points.map((point:any)=>point.authIndex)).size)],["Observed windows",full(count)],["Quota observations",full(data.points.length)],["Last observation",latest?instant(latest.observedAt)+" UTC":"—"]]);
 }

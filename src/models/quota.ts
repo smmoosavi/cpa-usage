@@ -6,6 +6,8 @@ export type QuotaSnapshot = {
   responses: { usage: QuotaResponse; subscription: QuotaResponse; resetCredits: QuotaResponse };
 };
 export type QuotaPoint = {
+  source: "response-header" | "quota-api";
+  resetEstimated: boolean;
   observedAt: string; intervalMs: number; authIndex: string; accountName: string; planType: string | null;
   scope: string; scopeLabel: string; kind: string; durationSeconds: number;
   startAt: string; endAt: string; usedPercent: number | null; remainingPercent: number | null;
@@ -75,30 +77,55 @@ export function extractQuota(snapshot: QuotaSnapshot): QuotaPoint[] {
   for (const { scope, label, info } of limits) {
     for (const raw of [info.primary_window ?? info.primaryWindow, info.secondary_window ?? info.secondaryWindow]) {
       const window = object(raw);
-      const duration = number(window.limit_window_seconds ?? window.limitWindowSeconds);
-      if (duration === null || duration <= 0) continue;
-      const reset = window.reset_at ?? window.resetAt;
-      const numericReset = number(reset);
-      let end = numericReset !== null ? numericReset * (numericReset < 1e12 ? 1000 : 1) : typeof reset === "string" ? Date.parse(reset) : NaN;
-      if (!Number.isFinite(end)) {
-        const offset = number(window.reset_after_seconds ?? window.resetAfterSeconds);
-        if (offset === null) continue;
-        end = observed + offset * 1000;
-      }
-      const start = end - duration * 1000;
-      if (!Number.isFinite(start) || Math.abs(start) > 8.64e15 || Math.abs(end) > 8.64e15) continue;
-      const used = number(window.used_percent ?? window.usedPercent);
-      const usedPercent = used === null ? null : Math.max(0, Math.min(100, used));
-      const kind = duration === 18000 ? "5-hour" : duration === 604800 ? "weekly" : duration >= 2419200 && duration <= 2678400 ? "monthly" : `${duration / 3600}-hour`;
-      points.push({
-        observedAt: new Date(observed).toISOString(), intervalMs: snapshot.intervalMs,
-        authIndex: snapshot.account.authIndex, accountName: snapshot.account.name,
-        planType: text(payload.plan_type ?? payload.planType) ?? snapshot.account.planType,
-        scope, scopeLabel: label, kind, durationSeconds: duration,
-        startAt: new Date(start).toISOString(), endAt: new Date(end).toISOString(),
-        usedPercent, remainingPercent: usedPercent === null ? null : 100 - usedPercent,
-      });
+      const point=extractWindow(window,{source:"quota-api",observedAt:new Date(observed).toISOString(),intervalMs:snapshot.intervalMs,authIndex:snapshot.account.authIndex,accountName:snapshot.account.name,planType:text(payload.plan_type ?? payload.planType) ?? snapshot.account.planType,scope,scopeLabel:label});
+      if(point)points.push(point);
     }
+  }
+  return points;
+}
+
+type WindowContext=Pick<QuotaPoint,"source"|"observedAt"|"intervalMs"|"authIndex"|"accountName"|"planType"|"scope"|"scopeLabel">;
+function extractWindow(window:JsonObject,context:WindowContext):QuotaPoint|null{
+  const duration = number(window.limit_window_seconds ?? window.limitWindowSeconds);
+  if (duration === null || duration <= 0) return null;
+  const reset = window.reset_at ?? window.resetAt;
+  const numericReset = number(reset);
+  let end = numericReset !== null ? numericReset * (numericReset < 1e12 ? 1000 : 1) : typeof reset === "string" ? Date.parse(reset) : NaN;
+  const resetEstimated=!Number.isFinite(end);
+  if (!Number.isFinite(end)) {
+    const offset = number(window.reset_after_seconds ?? window.resetAfterSeconds);
+    if (offset === null) return null;
+    end = Date.parse(context.observedAt) + offset * 1000;
+  }
+  const start = end - duration * 1000;
+  if (!Number.isFinite(start) || Math.abs(start) > 8.64e15 || Math.abs(end) > 8.64e15) return null;
+  const used = number(window.used_percent ?? window.usedPercent);
+  const usedPercent = used === null ? null : Math.max(0, Math.min(100, used));
+  const kind = duration === 18000 ? "5-hour" : duration === 604800 ? "weekly" : duration >= 2419200 && duration <= 2678400 ? "monthly" : `${duration / 3600}-hour`;
+  return {
+    ...context, resetEstimated, kind, durationSeconds: duration,
+    startAt: new Date(start).toISOString(), endAt: new Date(end).toISOString(),
+    usedPercent, remainingPercent: usedPercent === null ? null : 100 - usedPercent,
+  };
+}
+
+export function extractHeaderQuota(raw:JsonObject):QuotaPoint[]{
+  const authIndex=text(raw.auth_index ?? raw.authIndex),timestamp=text(raw.timestamp);
+  const observed=timestamp?Date.parse(timestamp):NaN;
+  if(!authIndex||!Number.isFinite(observed))return [];
+  const headers=new Map(Object.entries(object(raw.response_headers)).map(([key,value])=>[key.toLowerCase(),Array.isArray(value)?value[0]:value]));
+  const read=(name:string)=>headers.get(`x-codex-${name}`);
+  const points:QuotaPoint[]=[];
+  for(const windowName of ["primary","secondary"]){
+    const minutes=number(read(`${windowName}-window-minutes`)),used=number(read(`${windowName}-used-percent`));
+    if(minutes===null||minutes<=0||used===null||used<0||used>100)continue;
+    const reset=number(read(`${windowName}-reset-at`)),after=number(read(`${windowName}-reset-after-seconds`));
+    if((reset===null||reset<=0)&&(after===null||after<0))continue;
+    const point=extractWindow({limit_window_seconds:minutes*60,used_percent:used,reset_at:reset!==null&&reset>0?reset:undefined,reset_after_seconds:after},{
+      source:"response-header",observedAt:new Date(observed).toISOString(),intervalMs:600000,
+      authIndex,accountName:text(raw.source)??authIndex,planType:text(read("plan-type")),scope:"main",scopeLabel:"Codex",
+    });
+    if(point)points.push(point);
   }
   return points;
 }

@@ -22,6 +22,10 @@ configure `HOST` or use your existing reverse proxy.
 Usage drains continuously, waiting 10 seconds when empty. Quotas refresh at startup
 and every 10 minutes, with up to two retries per failed request. Endpoint failures
 keep the app running. The UI refreshes automatically and preserves filters.
+Quota history also uses valid Codex response headers from usage batches. Dots show
+their source on hover; API polls cover idle accounts and missing headers. Existing
+saved batches are indexed automatically. Freshness follows the latest observation,
+while API polling errors remain visible separately.
 
 Raw JSON and the rebuildable SQLite index live in `data/`. Existing `usage/` and
 `quota/` directories are imported automatically, with originals preserved. No

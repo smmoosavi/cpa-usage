@@ -8,7 +8,9 @@ const time=(value:string|null)=>value?new Date(value).toLocaleString():"Not yet"
 function health(label:string,state:any){
   const node=make("div",undefined,"health"+(state.stale||state.lastError?" warning":""));
   const status=state.running?"Collecting":state.lastError?"Needs attention":state.stale?"Stale":"Up to date";
-  node.append(make("strong",label+" · "+status),make("small","Last success: "+time(state.lastSuccess)),make("small","Next attempt: "+(state.running?"In progress":time(state.nextAttempt))));
+  const quota="lastObservedAt" in state;
+  node.append(make("strong",label+" · "+status),make("small",(quota?"Last API success: ":"Last success: ")+time(state.lastSuccess)),make("small","Next attempt: "+(state.running?"In progress":time(state.nextAttempt))));
+  if(quota)node.append(make("small","Latest quota observation: "+time(state.lastObservedAt)));
   node.append(make("small","Freshness: "+(state.stale?"Stale":"Current"),state.stale?"error-text":undefined));
   if(state.lastError)node.append(make("small",state.lastError,"error-text"));return node;
 }

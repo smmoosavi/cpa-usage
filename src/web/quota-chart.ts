@@ -2,7 +2,14 @@ import {make,svgNode,full,instant} from "./shared";
 export function canConnect(previous:any,point:any){return !!previous&&point.remainingPercent!==null&&previous.remainingPercent!==null&&Date.parse(point.observedAt)-Date.parse(previous.observedAt)<=1.5*Math.max(point.intervalMs,previous.intervalMs)&&Date.parse(point.startAt)<=Date.parse(previous.endAt);}
 export function windowsFor(points:any[]) {
   const windows=new Map<string,any>();
-  for(const point of points){const key=point.endAt+'|'+point.durationSeconds;let window=windows.get(key);if(!window){window={start:Date.parse(point.startAt),end:Date.parse(point.endAt),points:[]};windows.set(key,window);}window.points.push(point);}
+  // Anchor on explicit resets first; rounded countdowns may drift by a second.
+  for(const point of [...points.filter(point=>!point.resetEstimated),...points.filter(point=>point.resetEstimated)]){
+    const end=Date.parse(point.endAt),key=point.endAt+'|'+point.durationSeconds;
+    let window=windows.get(key);
+    if(!window&&point.resetEstimated)window=[...windows.values()].filter(window=>window.duration===point.durationSeconds&&Math.abs(window.end-end)<=2000).sort((a,b)=>Number(a.estimated)-Number(b.estimated)||Math.abs(a.end-end)-Math.abs(b.end-end))[0];
+    if(!window){window={start:Date.parse(point.startAt),end,duration:point.durationSeconds,estimated:!!point.resetEstimated,points:[]};windows.set(key,window);}window.points.push(point);
+  }
+  for(const window of windows.values())window.points.sort((a,b)=>a.observedAt.localeCompare(b.observedAt));
   return [...windows.values()].sort((a,b)=>a.start-b.start);
 }
 export function quotaChart(points:any[],title:string) {
@@ -28,7 +35,7 @@ export function quotaChart(points:any[],title:string) {
   let previous=null;
   for(const point of points){const time=Date.parse(point.observedAt),remaining=point.remainingPercent;if(remaining===null){previous=null;continue;}
     if(canConnect(previous,point)){svg.append(svgNode('line',{x1:x(Date.parse(previous.observedAt)),y1:y(previous.remainingPercent),x2:x(time),y2:y(remaining),stroke:'var(--chart-1)','stroke-width':2.5}));}
-    const dot=svgNode('circle',{cx:x(time),cy:y(remaining),r:3,fill:'var(--chart-1)',tabindex:0});dot.dataset.focusKey=JSON.stringify([point.authIndex,point.scope,point.durationSeconds,point.endAt,point.observedAt]);dot.append(svgNode('title',{},instant(time)+' UTC · '+remaining.toFixed(1)+'% remaining · resets '+instant(point.endAt)));svg.append(dot);previous=point;
+    const dot=svgNode('circle',{cx:x(time),cy:y(remaining),r:3,fill:'var(--chart-1)',tabindex:0});dot.dataset.focusKey=JSON.stringify([point.source,point.authIndex,point.scope,point.durationSeconds,point.endAt,point.observedAt]);dot.append(svgNode('title',{},instant(time)+' UTC · '+remaining.toFixed(1)+'% remaining · resets '+(point.resetEstimated?'≈ ':'')+instant(point.endAt)+' · '+(point.source==='response-header'?'Response headers':'Quota API')));svg.append(dot);previous=point;
   }
   wrap.append(svg);panel.append(wrap);return panel;
 }

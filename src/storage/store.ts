@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { copyFile, mkdir, readFile, readdir, rename } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { extract, type Usage } from "../models/usage";
-import { extractQuota, type QuotaPoint, type QuotaSnapshot } from "../models/quota";
+import { extractQuota, extractHeaderQuota, type QuotaPoint, type QuotaSnapshot } from "../models/quota";
 
 export type UsageFilter = { from?: string; to?: string; model?: string; provider?: string; status?: string; search?: string };
 export type QuotaFilter = { from?: string; to?: string; account?: string; kind?: string; scope?: string };
@@ -32,6 +32,9 @@ export class Store {
         kind TEXT NOT NULL, scope TEXT NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS quota_time ON quota(observed_at);
       CREATE INDEX IF NOT EXISTS quota_account ON quota(auth_index,kind,scope);
+      CREATE TABLE IF NOT EXISTS quota_metadata (
+        source TEXT PRIMARY KEY, auth_index TEXT NOT NULL, observed_at TEXT NOT NULL,
+        account_name TEXT NOT NULL, plan_type TEXT);
     `);
   }
   static async open(directory: string) {
@@ -75,28 +78,39 @@ export class Store {
   }
   async indexFile(kind: "usage" | "quota", name: string) {
     const raw = await readFile(join(this.directory, kind, name), "utf8");
-    const hash = digest(raw);
+    // Changing the normalized format transparently reindexes existing raw files.
+    const hash = digest("header-quota-v2\0"+raw);
     const previous = this.db.query("SELECT digest FROM sources WHERE kind=? AND name=?").get(kind, name) as { digest: string } | null;
     if (previous?.digest === hash) return;
     let parsed:unknown;
     try { parsed=JSON.parse(raw); } catch { throw new Error("Invalid raw JSON; source preserved on disk"); }
-    let rows: Usage[] | QuotaPoint[];
+    let rows: Usage[] = [], points: QuotaPoint[];
+    let metadata:{authIndex:string;observedAt:string;name:string;planType:string|null}|undefined;
     if (kind === "usage") {
       if (!Array.isArray(parsed)) throw new Error("Expected a usage array");
-      rows = parsed.filter(isObject).map(extract);
+      const records=parsed.filter(isObject);
+      rows = records.map(extract);
+      points = records.flatMap(extractHeaderQuota);
     } else {
       if (!isObject(parsed) || parsed.version !== 1 || !isObject(parsed.account) || typeof parsed.account.authIndex !== "string") throw new Error("Invalid quota snapshot");
-      rows = extractQuota(parsed as QuotaSnapshot);
+      points = extractQuota(parsed as QuotaSnapshot);
+      const account=parsed.account;
+      metadata={authIndex:account.authIndex,observedAt:new Date(parsed.observedAt??(parsed as QuotaSnapshot).responses.usage.observedAt).toISOString(),name:typeof account.name==="string"?account.name:account.authIndex,planType:points[0]?.planType??(typeof account.planType==="string"?account.planType:null)};
     }
     this.db.transaction(() => {
-      this.db.query(`DELETE FROM ${kind} WHERE source=?`).run(name);
+      const quotaSource=`${kind}/${name}`;
+      this.db.query("DELETE FROM quota WHERE source=?").run(quotaSource);
       if (kind === "usage") {
+        this.db.query("DELETE FROM usage WHERE source=?").run(name);
         const insert = this.db.query("INSERT INTO usage(source,timestamp,model,provider,failed,data) VALUES(?,?,?,?,?,?)");
-        for (const row of rows as Usage[]) insert.run(name, row.timestamp, row.model, row.provider, Number(row.failed), JSON.stringify(row));
+        for (const row of rows) insert.run(name, row.timestamp, row.model, row.provider, Number(row.failed), JSON.stringify(row));
       } else {
-        const insert = this.db.query("INSERT INTO quota(source,observed_at,auth_index,kind,scope,data) VALUES(?,?,?,?,?,?)");
-        for (const row of rows as QuotaPoint[]) insert.run(name, row.observedAt, row.authIndex, row.kind, row.scope, JSON.stringify(row));
+        // Remove rows written by the previous index format, without touching raw data.
+        this.db.query("DELETE FROM quota WHERE source=?").run(name);
+        this.db.query("INSERT INTO quota_metadata(source,auth_index,observed_at,account_name,plan_type) VALUES(?,?,?,?,?) ON CONFLICT(source) DO UPDATE SET auth_index=excluded.auth_index,observed_at=excluded.observed_at,account_name=excluded.account_name,plan_type=excluded.plan_type").run(name,metadata!.authIndex,metadata!.observedAt,metadata!.name,metadata!.planType);
       }
+      const insert = this.db.query("INSERT INTO quota(source,observed_at,auth_index,kind,scope,data) VALUES(?,?,?,?,?,?)");
+      for (const row of points) insert.run(quotaSource, row.observedAt, row.authIndex, row.kind, row.scope, JSON.stringify(row));
       this.db.query("INSERT INTO sources(kind,name,digest) VALUES(?,?,?) ON CONFLICT(kind,name) DO UPDATE SET digest=excluded.digest").run(kind, name, hash);
     })();
   }
@@ -139,6 +153,14 @@ export class Store {
     for (const [field, operator, value] of [["observed_at", ">=", iso(filter.from)], ["observed_at", "<", iso(filter.to)], ["auth_index", "=", filter.account], ["kind", "=", filter.kind], ["scope", "=", filter.scope]] as const) {
       if (value) { clauses.push(`${field} ${operator} ?`); params.push(value); }
     }
-    return (this.db.query(`SELECT data FROM quota ${clauses.length ? `WHERE ${clauses.join(" AND ")}` : ""} ORDER BY observed_at,id`).all(...params) as { data: string }[]).map(row => JSON.parse(row.data) as QuotaPoint);
+    const metadata=this.db.query("SELECT auth_index,account_name,known_plan AS plan_type FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY auth_index ORDER BY observed_at DESC,source DESC) AS position,FIRST_VALUE(plan_type) OVER (PARTITION BY auth_index ORDER BY plan_type IS NULL,observed_at DESC,source DESC) AS known_plan FROM quota_metadata) WHERE position=1").all() as {auth_index:string;account_name:string;plan_type:string|null}[];
+    const accounts=new Map(metadata.map(account=>[account.auth_index,account]));
+    return (this.db.query(`SELECT data FROM quota ${clauses.length ? `WHERE ${clauses.join(" AND ")}` : ""} ORDER BY observed_at,id`).all(...params) as { data: string }[]).map(row => {
+      const point=JSON.parse(row.data) as QuotaPoint,account=accounts.get(point.authIndex);
+      return account?{...point,accountName:account.account_name,planType:point.planType??account.plan_type}:point;
+    });
+  }
+  latestQuotaObservations() {
+    return new Map((this.db.query("SELECT auth_index,MAX(observed_at) AS observed_at FROM quota GROUP BY auth_index").all() as {auth_index:string;observed_at:string}[]).map(row=>[row.auth_index,row.observed_at]));
   }
 }
