@@ -87,6 +87,9 @@ Run `service install` again if you move the app or Bun. No sudo is needed.
 Collection flags are saved in `ExecStart` and override `.env`. Without flags,
 the service runs without collection arguments and follows `.env` (enabled by default).
 
+`./cpa-usage service uninstall` stops and disables the service, removes its unit,
+and reloads systemd. The app, `.env`, and data are preserved.
+
 To start at boot and keep running after logout, enable lingering once:
 
 ```sh

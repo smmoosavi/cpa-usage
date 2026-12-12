@@ -4,7 +4,7 @@ import { loadConfig, type Config } from "./config";
 import { runService, serviceUsage } from "./service";
 const usage=`Usage: cpa-usage [options]
 
-  cpa-usage service <install|info|status|start|stop|restart|enable|disable>
+  cpa-usage service <install|uninstall|info|status|start|stop|restart|enable|disable>
 
 Options:
   -h, --help           Show this help and exit

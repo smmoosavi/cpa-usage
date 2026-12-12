@@ -78,6 +78,24 @@ test("service commands install a user unit and route controls without starting c
     expect((await readdir(directory)).sort()).toEqual([".env","cpa-usage"]);
     await Bun.write(join(bin,"systemctl"),'#!/bin/sh\nexit 3\n');
     expect((await run(["status"])).code).toBe(3);
+    for(const failed of ["stop","disable"]){
+      await Bun.write(join(bin,"systemctl"),`#!/bin/sh\nprintf "%s\\n" "$@" >> "$SERVICE_TEST_LOG"\nif [ "$2" = "${failed}" ]; then exit 3; fi\n`);
+      await Bun.write(log,"");
+      expect((await run(["uninstall"])).code).toBe(3);
+      expect(await Bun.file(path).text()).toBe(installed);
+      expect(await Bun.file(log).text()).toBe("--user\nstop\ncpa-usage.service\n"+(failed==="disable"?"--user\ndisable\ncpa-usage.service\n":""));
+    }
+    await Bun.write(join(directory,"data","keep.json"),'[1]');
+    await Bun.write(join(bin,"systemctl"),'#!/bin/sh\nprintf "%s\\n" "$@" >> "$SERVICE_TEST_LOG"\n');
+    await Bun.write(log,"");
+    expect((await run(["uninstall"])).code).toBe(0);
+    expect(await Bun.file(path).exists()).toBe(false);
+    expect(await Bun.file(log).text()).toBe("--user\nstop\ncpa-usage.service\n--user\ndisable\ncpa-usage.service\n--user\ndaemon-reload\n");
+    expect(await Bun.file(artifact).exists()).toBe(true);
+    expect(await Bun.file(join(directory,".env")).text()).toBe("PORT=invalid\n");
+    expect(await Bun.file(join(directory,"data","keep.json")).text()).toBe('[1]');
+    expect((await run(["uninstall"])).code).toBe(0);
+    expect(await Bun.file(log).text()).toBe("--user\nstop\ncpa-usage.service\n--user\ndisable\ncpa-usage.service\n--user\ndaemon-reload\n");
   }finally{await rm(root,{recursive:true,force:true});}
 },15000);
 
