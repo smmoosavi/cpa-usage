@@ -62,6 +62,11 @@ The build produces a single executable JavaScript file, **`cpa-usage`**, contain
 the server, UI, and dependencies. Production needs only Bun, that file, `.env`, and
 `data/`. No package installation or `node_modules` required.
 
+CI tests and builds pull requests and pushes to `main`. Pushing a tag without `/`
+(for example, `v1.0.0`) creates a GitHub release with the validated `cpa-usage`
+file and generated release notes.
+Download it and run `bun ./cpa-usage` (or `chmod +x cpa-usage` to run it directly).
+
 ## systemd
 
 On Linux with systemd, install from the built app in its final location:
