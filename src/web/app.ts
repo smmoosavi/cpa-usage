@@ -6,12 +6,13 @@ let offset=0,revision=0,controller:AbortController|null=null;
 const view=()=>location.pathname==="/quota"?"quota":"usage";
 const time=(value:string|null)=>value?new Date(value).toLocaleString():"Not yet";
 function health(label:string,state:any){
-  const node=make("div",undefined,"health"+(state.stale||state.lastError?" warning":""));
-  const status=state.running?"Collecting":state.lastError?"Needs attention":state.stale?"Stale":"Up to date";
+  const enabled=state.enabled!==false;
+  const node=make("div",undefined,"health"+(enabled&&(state.stale||state.lastError)?" warning":""));
+  const status=!enabled?"Collection disabled":state.running?"Collecting":state.lastError?"Needs attention":state.stale?"Stale":"Up to date";
   const quota="lastObservedAt" in state;
-  node.append(make("strong",label+" · "+status),make("small",(quota?"Last API success: ":"Last success: ")+time(state.lastSuccess)),make("small","Next attempt: "+(state.running?"In progress":time(state.nextAttempt))));
+  node.append(make("strong",label+" · "+status),make("small",(quota?"Last API success: ":"Last success: ")+time(state.lastSuccess)),make("small","Next attempt: "+(!enabled?"Not scheduled":state.running?"In progress":time(state.nextAttempt))));
   if(quota)node.append(make("small","Latest quota observation: "+time(state.lastObservedAt)));
-  node.append(make("small","Freshness: "+(state.stale?"Stale":"Current"),state.stale?"error-text":undefined));
+  if(enabled||quota)node.append(make("small","Freshness: "+(state.stale?"Stale":"Current"),state.stale?"error-text":undefined));
   if(state.lastError)node.append(make("small",state.lastError,"error-text"));return node;
 }
 function renderStatus(status:any){

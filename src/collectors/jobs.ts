@@ -119,15 +119,16 @@ export class Collectors {
     this.quota.lastError=errors.length?errors.join("\n"):null;
   }
   status() {
+    const collectionEnabled=this.cron!==null;
     const observed=this.store.latestQuotaObservations(),latest=[...observed.values()].sort().at(-1)??null;
     const describe=(state:Job,interval:number,lastObservedAt?:string|null)=>{
       const reference=lastObservedAt===undefined?state.lastSuccess:lastObservedAt;
-      return {...state,...(lastObservedAt===undefined?{}:{lastObservedAt}),stale:!reference||Date.now()-Date.parse(reference)>interval*1.5};
+      return {...state,enabled:collectionEnabled,...(lastObservedAt===undefined?{}:{lastObservedAt}),stale:!reference||Date.now()-Date.parse(reference)>interval*1.5};
     };
-    return {usage:describe(this.usage,this.config.usageIntervalMs),quota:describe(this.quota,this.config.quotaIntervalMs,latest),accounts:[...this.accounts].map(([authIndex,state])=>({authIndex,...describe(state,this.config.quotaIntervalMs,observed.get(authIndex)??null),nextAttempt:this.activeAccounts.has(authIndex)?this.quota.nextAttempt:null,name:state.name}))};
+    return {collectionEnabled,usage:describe(this.usage,this.config.usageIntervalMs),quota:describe(this.quota,this.config.quotaIntervalMs,latest),accounts:[...this.accounts].map(([authIndex,state])=>({authIndex,...describe(state,this.config.quotaIntervalMs,observed.get(authIndex)??null),nextAttempt:this.activeAccounts.has(authIndex)?this.quota.nextAttempt:null,name:state.name}))};
   }
   async stop() {
-    this.controller.abort();this.cron?.stop();
+    this.controller.abort();this.cron?.stop();this.cron=null;
     await Promise.allSettled([this.usageTask,this.quotaTask].filter(Boolean));
   }
 }

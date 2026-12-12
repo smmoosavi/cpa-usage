@@ -35,3 +35,30 @@ test("unchanged chart nodes retain focus and updated charts restore the same obs
     const updated=node("observation-one");updateChart("chart","changed",()=>[updated,node("observation-two")] as any);expect(active).toBe(updated);
   }finally{if(original)(globalThis as any).document=original;else delete (globalThis as any).document;}
 });
+
+test("report-only cards hide poll-based usage freshness but retain quota observation freshness",async()=>{
+  const assets=await buildAssets();
+  class Element {
+    value="";textContent="";dataset={};style={};children:Element[]=[];hidden=false;
+    get options(){return this.children;}
+    append(...children:Element[]){this.children.push(...children);}
+    replaceChildren(...children:Element[]){this.children=children;}
+    contains(){return false;}setAttribute(){}removeAttribute(){}
+  }
+  const nodes=new Map<string,Element>();
+  const get=(id:string)=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id)!;};
+  const job={enabled:false,running:false,stale:true,lastSuccess:null,lastError:null,nextAttempt:null};
+  const summary={choices:{models:[],providers:[]},totals:{requests:0,total:0,input:0,output:0,cached:0,failures:0,averageLatencyMs:null},byDay:{},byHour:{},byModel:{}};
+  new Script(assets["/app.js"].body).runInNewContext({
+    document:{getElementById:get,createElement:()=>new Element(),documentElement:new Element(),activeElement:null},location:{pathname:"/usage"},window:{addEventListener(){}},
+    localStorage:{getItem(){return null;},setItem(){}},matchMedia:()=>({matches:false}),URLSearchParams,AbortController,
+    async fetch(path:string){return {ok:true,async json(){return path.includes("summary")?summary:path.includes("requests")?{rows:[],total:0}:{usage:job,quota:{...job,lastObservedAt:null},accounts:[],history:{lastError:null}};}};},setInterval(){},
+  });
+  await Bun.sleep(0);
+  expect(get("message").textContent).toBe("");
+  const cards=get("collector-status").children;
+  expect(cards).toHaveLength(2);
+  expect(cards[0].children.map(child=>child.textContent).join(" ")).toContain("Collection disabled");
+  expect(cards[0].children.map(child=>child.textContent).join(" ")).not.toContain("Freshness:");
+  expect(cards[1].children.map(child=>child.textContent).join(" ")).toContain("Freshness: Stale");
+});

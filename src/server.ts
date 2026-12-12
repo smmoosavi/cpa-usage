@@ -3,7 +3,7 @@ import { Store } from "./storage/store";
 import { Collectors } from "./collectors/jobs";
 import { createHandler, type Assets } from "./api/handler";
 
-export async function startServer(config:Config=loadConfig(),assets:Assets={},startCollectors=true) {
+export async function startServer(config:Config=loadConfig(),assets:Assets={},startCollectors=config.collect) {
   const store=await Store.open(config.dataDirectory);
   const history={running:false,lastSuccess:null as string|null,lastError:null as string|null,warnings:[] as string[]};
   let historyTask:Promise<void>|null=null;

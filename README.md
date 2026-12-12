@@ -31,6 +31,23 @@ Raw JSON and the rebuildable SQLite index live in `data/`. Existing `usage/` and
 `quota/` directories are imported automatically, with originals preserved. No
 import or report-generation command is needed. Stop with Ctrl+C.
 
+## Report-only mode
+
+```sh
+bun ./cpa-usage --no-collect   # reports without contacting CPA
+bun run dev --no-collect     # local report development
+bun ./cpa-usage --collect    # explicitly enable collection
+```
+
+Collection defaults to enabled. Set `COLLECT=false` or `NO_COLLECT=true` in `.env`
+to disable it; `COLLECT=true` or `NO_COLLECT=false` enables it. Values accept
+`true`/`false` or `1`/`0`. If both variables are set, `NO_COLLECT` takes precedence.
+CLI flags override the environment; the last flag wins. `--collect=false` and
+`--no-collect=false` are also supported.
+
+Report-only mode still indexes local history and refreshes the UI. No management
+password is needed. Point `DATA_DIR` at your local copy of the server's data.
+
 ## Development
 
 ```sh

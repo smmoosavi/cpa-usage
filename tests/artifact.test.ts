@@ -34,3 +34,37 @@ test("single-file artifact runs with only Bun, data, and .env; serves embedded U
     child.kill("SIGTERM");expect(await child.exited).toBe(0);child=null;
   }finally{if(child){child.kill();await child.exited;}upstream.stop(true);await rm(root,{recursive:true,force:true});}
 },15000);
+
+test("built app honors collection environment flags and CLI overrides without polling in report-only mode",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"cpa-artifact-mode-"));let child:ReturnType<typeof Bun.spawn>|null=null;
+  let usage=0,quota=0;
+  const upstream=Bun.serve({hostname:"127.0.0.1",port:0,fetch(request){
+    if(new URL(request.url).pathname.endsWith("credentials")){quota++;return Response.json({files:[]});}
+    usage++;return new Response("[]");
+  }});
+  try{
+    const artifact=await buildArtifact(join(root,"cpa-usage"));
+    for(const [index,entry]of [
+      {env:"COLLECT=true",args:["--no-collect"],enabled:false},
+      {env:"NO_COLLECT=true",args:[],enabled:false},
+      {env:"COLLECT=false",args:["--collect"],enabled:true},
+      {env:"NO_COLLECT=false",args:[],enabled:true},
+    ].entries()){
+      usage=0;quota=0;
+      const directory=join(root,String(index));
+      const reserve=Bun.serve({hostname:"127.0.0.1",port:0,fetch(){return new Response();}}),port=reserve.port!;reserve.stop(true);
+      await Bun.write(join(directory,"cpa-usage"),Bun.file(artifact));
+      await Bun.write(join(directory,".env"),`${entry.env}\nPORT=${port}\nCPA_MANAGEMENT_URL=${upstream.url.href.replace(/\/$/,"")}\nMANAGEMENT_PASSWORD=test\nCPA_USAGE_INTERVAL_MS=10\n`);
+      await Bun.write(join(directory,"data","usage","history.json"),'[{"model":"local","tokens":{"total_tokens":11}}]');
+      child=Bun.spawn([process.execPath,join(directory,"cpa-usage"),...entry.args],{cwd:directory,env:{PATH:process.env.PATH??""},stdout:"ignore",stderr:"pipe"});
+      const deadline=Date.now()+5000;let status:any;
+      while(Date.now()<deadline){try{status=await(await fetch(`http://127.0.0.1:${port}/api/status`)).json();if(!entry.enabled||usage&&quota)break;}catch{}await Bun.sleep(10);}
+      expect(status?.collectionEnabled).toBe(entry.enabled);
+      expect((await(await fetch(`http://127.0.0.1:${port}/api/usage/summary`)).json()).totals.total).toBe(11);
+      await Bun.sleep(40);
+      if(entry.enabled){expect(usage).toBeGreaterThan(0);expect(quota).toBeGreaterThan(0);}
+      else{expect(usage).toBe(0);expect(quota).toBe(0);expect(status.usage.lastAttempt).toBeNull();expect(status.quota.lastAttempt).toBeNull();}
+      child.kill("SIGTERM");expect(await child.exited).toBe(0);child=null;
+    }
+  }finally{if(child){child.kill();await child.exited;}upstream.stop(true);await rm(root,{recursive:true,force:true});}
+},15000);

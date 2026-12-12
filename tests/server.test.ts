@@ -93,3 +93,20 @@ test("legacy import errors do not hide current data or warnings",async()=>tempor
     expect(updated.history.warnings).toContain("Could not import test source");expect(app.store.requests().total).toBe(1);
   }finally{await app.close();}
 }));
+
+test("report-only mode indexes local history and serves reports without any upstream requests",async()=>temporary(async root=>{
+  let requests=0;
+  const endpoint=Bun.serve({hostname:"127.0.0.1",port:0,fetch(){requests++;return new Response("Unexpected request",{status:500});}});
+  await Bun.write(join(root,"data","usage","local.json"),'[{"model":"offline","tokens":{"total_tokens":3}}]');
+  const config={...loadConfig({COLLECT:"false"},root),port:0,managementUrl:endpoint.url.href.replace(/\/$/,""),usageUrl:endpoint.url.href,usageIntervalMs:10};
+  const app=await startServer(config);
+  try {
+    const status=await(await fetch(new URL("/api/status",app.server.url))).json();
+    expect(status.collectionEnabled).toBe(false);expect(status.usage.enabled).toBe(false);expect(status.quota.enabled).toBe(false);
+    expect(status.usage.nextAttempt).toBeNull();expect(status.quota.nextAttempt).toBeNull();
+    expect((await(await fetch(new URL("/api/usage/summary",app.server.url))).json()).totals.total).toBe(3);
+    await Bun.write(join(root,"data","usage","later.json"),'[{"model":"offline","tokens":{"total_tokens":2}}]');await app.syncHistory();
+    expect(app.store.requests().total).toBe(2);
+    await Bun.sleep(50);expect(requests).toBe(0);expect(app.collectors.usage.lastAttempt).toBeNull();expect(app.collectors.quota.lastAttempt).toBeNull();
+  }finally{await app.close();endpoint.stop(true);}
+}));
