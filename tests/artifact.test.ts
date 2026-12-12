@@ -1,8 +1,9 @@
 import {expect,test} from "bun:test";
-import {mkdtemp,readdir,rm} from "node:fs/promises";
+import {chmod,mkdir,mkdtemp,readdir,rm,symlink} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {buildArtifact} from "../scripts/build";
+import {serviceUnit} from "../src/service";
 
 test("single-file artifact runs with only Bun, data, and .env; serves embedded UI and shuts down cleanly",async()=>{
   const root=await mkdtemp(join(tmpdir(),"cpa-artifact-"));let child:ReturnType<typeof Bun.spawn>|null=null;
@@ -34,6 +35,71 @@ test("single-file artifact runs with only Bun, data, and .env; serves embedded U
     child.kill("SIGTERM");expect(await child.exited).toBe(0);child=null;
   }finally{if(child){child.kill();await child.exited;}upstream.stop(true);await rm(root,{recursive:true,force:true});}
 },15000);
+
+test("service commands install a user unit and route controls without starting collectors",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"cpa-service-"));
+  try{
+    const directory=join(root,"app space % $"),artifact=await buildArtifact(join(directory,"cpa-usage"));
+    const config=join(root,"config"),log=join(root,"commands"),bin=join(root,"bin");
+    await Bun.write(join(directory,".env"),"PORT=invalid\n");
+    await Bun.write(join(bin,"systemctl"),'#!/bin/sh\nprintf "%s\\n" "$@" >> "$SERVICE_TEST_LOG"\n');
+    await chmod(join(bin,"systemctl"),0o755);
+    const run=async(args:string[])=>{
+      const child=Bun.spawn([process.execPath,artifact,"service",...args],{cwd:root,env:{PATH:bin+":"+process.env.PATH,XDG_CONFIG_HOME:config,SERVICE_TEST_LOG:log},stdout:"pipe",stderr:"pipe"});
+      const [stdout,stderr,code]=await Promise.all([new Response(child.stdout).text(),new Response(child.stderr).text(),child.exited]);
+      return {stdout,stderr,code};
+    };
+    expect(await run(["info"])).toMatchObject({code:0,stderr:""});
+    expect((await run(["info"])).stdout).toContain("Installed: no");
+    expect(await Bun.file(log).exists()).toBe(false);
+    expect(await run(["install"])).toMatchObject({code:0,stderr:""});
+    const path=join(config,"systemd/user/cpa-usage.service"),unit=await Bun.file(path).text();
+    expect(unit).toContain('WorkingDirectory='+directory.replace(/%/g,"%%")+'/.\n');
+    expect(unit).toContain("app space %% $");
+    expect(unit).toContain("ExecStart=:");
+    expect(unit).not.toContain('"--collect"');expect(unit).not.toContain('"--no-collect"');
+    expect(unit).toContain("WantedBy=default.target");
+    expect(unit).not.toContain("User=");
+    expect((await run(["info"])).stdout).toContain(path);
+    for(const action of ["status","start","stop","restart","enable","disable"]){
+      expect(await run([action])).toMatchObject({code:0,stderr:""});
+    }
+    expect(await Bun.file(log).text()).toBe("--user\ndaemon-reload\n"+["status","start","stop","restart","enable","disable"].map(action=>`--user\n${action}\ncpa-usage.service\n`).join(""));
+    for(const flags of [["--no-collect"],["--collect"],["--collect=false","--no-collect=false"]]){
+      expect((await run(["install",...flags])).code).toBe(0);
+      expect(await Bun.file(path).text()).toContain(flags.map(flag=>'"'+flag+'"').join(" "));
+    }
+    const installed=await Bun.file(path).text();
+    for(const args of [[],["bad"],["start","--bad"],["install","--bad"],["install","--collect=invalid"]]){
+      const result=await run(args);expect(result.code).toBe(2);expect(result.stderr).toContain("Usage: cpa-usage service");
+    }
+    expect(await Bun.file(path).text()).toBe(installed);
+    expect((await run(["--help"])).stdout).toContain("Usage: cpa-usage service");
+    expect((await readdir(directory)).sort()).toEqual([".env","cpa-usage"]);
+    await Bun.write(join(bin,"systemctl"),'#!/bin/sh\nexit 3\n');
+    expect((await run(["status"])).code).toBe(3);
+  }finally{await rm(root,{recursive:true,force:true});}
+},15000);
+
+test("service unit escapes systemd paths and rejects line injection",()=>{
+  const unit=serviceUnit('/tmp/a"b\\c%','$app',"/bun");
+  expect(unit).toContain('WorkingDirectory=/tmp/a"b\\c%%/.\n');
+  expect(unit).toContain('"$app"');
+  expect(()=>serviceUnit("/tmp/\nExecStart=bad","/app","/bun")).toThrow("newlines");
+});
+
+test.skipIf(!Bun.which("systemd-analyze"))("systemd accepts generated units with spaces, percent and dollar paths",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"cpa-unit-"));
+  try{
+    const directory=join(root,"app directory $ %\\"),bun=join(root,"bin $ % bun"),app=join(directory,"app $ %.js"),path=join(root,"cpa-usage.service");
+    await mkdir(directory);
+    await symlink(process.execPath,bun);await Bun.write(app,"");
+    await Bun.write(path,serviceUnit(directory,app,bun,["--no-collect"]));
+    const child=Bun.spawn(["systemd-analyze","verify",path],{stdout:"pipe",stderr:"pipe"});
+    const stderr=await new Response(child.stderr).text();
+    expect(stderr).toBe("");expect(await child.exited).toBe(0);
+  }finally{await rm(root,{recursive:true,force:true});}
+});
 
 test("built app honors collection environment flags and CLI overrides without polling in report-only mode",async()=>{
   const root=await mkdtemp(join(tmpdir(),"cpa-artifact-mode-"));let child:ReturnType<typeof Bun.spawn>|null=null;

@@ -1,12 +1,12 @@
 import { resolve } from "node:path";
 export type Config = ReturnType<typeof loadConfig>;
-export function loadConfig(env: Record<string,string|undefined> = process.env, cwd = process.cwd(), args:string[] = []) {
-  const boolean = (value:string,name:string) => {
+const boolean = (value:string,name:string) => {
     const normalized=value.trim().toLowerCase();
     if(normalized==="true"||normalized==="1")return true;
     if(normalized==="false"||normalized==="0")return false;
     throw new Error(`${name} must be true, false, 1, or 0`);
   };
+export function collectionOverride(args:string[]) {
   let override:boolean|undefined;
   for(const arg of args){
     if(arg==="--collect")override=true;
@@ -15,7 +15,10 @@ export function loadConfig(env: Record<string,string|undefined> = process.env, c
     else if(arg.startsWith("--no-collect="))override=!boolean(arg.slice("--no-collect=".length),"--no-collect");
     else throw new Error(`Unknown argument: ${arg}. Use --collect or --no-collect.`);
   }
-  const collect=override??(env.NO_COLLECT!==undefined?!boolean(env.NO_COLLECT,"NO_COLLECT"):env.COLLECT!==undefined?boolean(env.COLLECT,"COLLECT"):true);
+  return override;
+}
+export function loadConfig(env: Record<string,string|undefined> = process.env, cwd = process.cwd(), args:string[] = []) {
+  const collect=collectionOverride(args)??(env.NO_COLLECT!==undefined?!boolean(env.NO_COLLECT,"NO_COLLECT"):env.COLLECT!==undefined?boolean(env.COLLECT,"COLLECT"):true);
   const positive = (value: string | undefined, fallback: number, name: string) => {
     const parsed=Number(value ?? fallback);
     if (!Number.isSafeInteger(parsed)||parsed<=0) throw new Error(`${name} must be a positive integer`);

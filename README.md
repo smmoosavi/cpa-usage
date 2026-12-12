@@ -64,29 +64,31 @@ the server, UI, and dependencies. Production needs only Bun, that file, `.env`, 
 
 ## systemd
 
-Save `/etc/systemd/system/cpa-usage.service`, adjusting the user and absolute paths:
-
-```ini
-[Unit]
-Description=CPA usage
-After=network.target
-
-[Service]
-User=YOUR_USER
-WorkingDirectory=/opt/cpa-usage
-ExecStart=/home/YOUR_USER/.bun/bin/bun /opt/cpa-usage/cpa-usage
-Restart=always
-RestartSec=5
-TimeoutStopSec=45
-
-[Install]
-WantedBy=multi-user.target
-```
+On Linux with systemd, install from the built app in its final location:
 
 ```sh
-sudo systemctl daemon-reload
-sudo systemctl enable --now cpa-usage
-journalctl -u cpa-usage -f
+./cpa-usage service install
+# Or pin collection mode in the service command:
+./cpa-usage service install --no-collect  # --collect enables collection
+./cpa-usage service enable    # start at login
+./cpa-usage service start     # start now
+./cpa-usage service info      # installed path and unit contents
+./cpa-usage service status
+journalctl --user -u cpa-usage -f
 # After replacing the app file:
-sudo systemctl restart cpa-usage
+./cpa-usage service restart
+```
+
+Also supports `service stop` and `service disable`. Installation writes
+`~/.config/systemd/user/cpa-usage.service` (or uses `XDG_CONFIG_HOME`) and reloads
+systemd. It uses the current Bun executable and the app file's directory as its
+working directory, so Bun loads the `.env` beside the app and `data/` stays there.
+Run `service install` again if you move the app or Bun. No sudo is needed.
+Collection flags are saved in `ExecStart` and override `.env`. Without flags,
+the service runs without collection arguments and follows `.env` (enabled by default).
+
+To start at boot and keep running after logout, enable lingering once:
+
+```sh
+loginctl enable-linger "$USER"
 ```

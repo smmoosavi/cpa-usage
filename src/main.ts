@@ -1,7 +1,10 @@
 import { startServer } from "./server";
 import type { Assets } from "./api/handler";
 import { loadConfig, type Config } from "./config";
+import { runService, serviceUsage } from "./service";
 const usage=`Usage: cpa-usage [options]
+
+  cpa-usage service <install|info|status|start|stop|restart|enable|disable>
 
 Options:
   -h, --help           Show this help and exit
@@ -21,7 +24,12 @@ BOOL accepts true, false, 1, or 0. --no-collect=false enables collection.
 CLI flags override the environment; the last collection flag wins.`;
 export async function runApp(assets:Assets){
   const args=process.argv.slice(2);
-  if(args.includes("--help")||args.includes("-h")){console.log(usage);return;}
+  if(args.includes("--help")||args.includes("-h")){console.log(args[0]==="service"?serviceUsage:usage);return;}
+  if(args[0]==="service"){
+    try{process.exitCode=await runService(args.slice(1));}
+    catch(error){console.error(error instanceof Error?error.message:"Service command failed");process.exitCode=1;}
+    return;
+  }
   let config:Config;
   try{config=loadConfig(process.env,process.cwd(),args);}
   catch(error){console.error(`${error instanceof Error?error.message:"Invalid configuration"}\n\n${usage}`);process.exitCode=2;return;}
