@@ -2,6 +2,8 @@ import {expect,test} from "bun:test";
 import {loadConfig} from "../src/config";
 
 test("collection defaults enabled and supports positive/negative environment controls",()=>{
+  expect(loadConfig({}).port).toBe(41053);
+  expect(loadConfig({PORT:"3020"}).port).toBe(3020);
   expect(loadConfig({}).collect).toBe(true);
   for(const value of ["true","1"," TRUE "]) {
     expect(loadConfig({COLLECT:value}).collect).toBe(true);

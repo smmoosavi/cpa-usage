@@ -25,7 +25,7 @@ export function loadConfig(env: Record<string,string|undefined> = process.env, c
     return parsed;
   };
   const managementUrl = (env.CPA_MANAGEMENT_URL ?? new URL("/v8/management",env.CPA_USAGE_URL ?? "http://localhost:8317").href).replace(/\/$/,"");
-  const port=positive(env.PORT,3000,"PORT"); if(port>65535)throw new Error("PORT must be at most 65535");
+  const port=positive(env.PORT,41053,"PORT"); if(port>65535)throw new Error("PORT must be at most 65535");
   return {
     cwd, collect, host:env.HOST ?? "127.0.0.1", port, password:env.MANAGEMENT_PASSWORD ?? "",
     dataDirectory:resolve(cwd,env.DATA_DIR ?? "data"), managementUrl,

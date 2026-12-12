@@ -16,7 +16,7 @@ bun ./cpa-usage
 bun ./cpa-usage --help
 ```
 
-Open **http://localhost:3000**. Optional settings: `HOST`, `PORT`, `DATA_DIR`.
+Open **http://localhost:41053**. Optional settings: `HOST`, `PORT`, `DATA_DIR`.
 The server binds to `127.0.0.1` by default. To access it from another machine,
 configure `HOST` or use your existing reverse proxy.
 

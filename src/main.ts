@@ -16,7 +16,7 @@ Environment:
   NO_COLLECT=BOOL      Negated collection setting; overrides COLLECT
   DATA_DIR=PATH        Local data directory (default: ./data)
   HOST=ADDRESS        Listen address (default: 127.0.0.1)
-  PORT=NUMBER         Listen port (default: 3000)
+  PORT=NUMBER         Listen port (default: 41053)
   MANAGEMENT_PASSWORD CPA management password; not needed in report-only mode
   CPA_MANAGEMENT_URL  CPA management API URL
 
