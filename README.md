@@ -13,6 +13,7 @@ CPA_MANAGEMENT_URL=http://localhost:8317/v8/management
 
 ```sh
 bun ./cpa-usage
+bun ./cpa-usage --help
 ```
 
 Open **http://localhost:3000**. Optional settings: `HOST`, `PORT`, `DATA_DIR`.

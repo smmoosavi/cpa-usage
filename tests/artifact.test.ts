@@ -68,3 +68,30 @@ test("built app honors collection environment flags and CLI overrides without po
     }
   }finally{if(child){child.kill();await child.exited;}upstream.stop(true);await rm(root,{recursive:true,force:true});}
 },15000);
+
+test("CLI help and invalid arguments print usage without source excerpts or stack traces",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"cpa-cli-help-"));
+  try{
+    const artifact=await buildArtifact(join(root,"cpa-usage"));
+    // Help must work without valid configuration or a CPA connection.
+    await Bun.write(join(root,".env"),"PORT=invalid\n");
+    for(const entry of [
+      {args:["--help"],code:0,message:null},
+      {args:["-h"],code:0,message:null},
+      {args:["--bad-argv"],code:2,message:"Unknown argument: --bad-argv"},
+      {args:["--collect=invalid"],code:2,message:"--collect must be"},
+      {args:[],code:2,message:"PORT must be"},
+    ]){
+      const child=Bun.spawn([artifact,...entry.args],{cwd:root,env:{PATH:process.env.PATH??""},stdout:"pipe",stderr:"pipe"});
+      const [stdout,stderr,code]=await Promise.all([new Response(child.stdout).text(),new Response(child.stderr).text(),child.exited]);
+      expect(code).toBe(entry.code);
+      if(entry.message){expect(stderr).toContain(entry.message);expect(stdout).toBe("");}
+      else{expect(stderr).toBe("");expect(stdout).toContain("--no-collect");}
+      expect(stdout+stderr).toContain("Usage: cpa-usage [options]");
+      expect(stdout+stderr).not.toContain("Error:");
+      expect(stdout+stderr).not.toMatch(/\n\s+at\s/);
+      expect(stdout+stderr).not.toContain("startServer");
+      expect((await readdir(root)).sort()).toEqual([".env","cpa-usage"]);
+    }
+  }finally{await rm(root,{recursive:true,force:true});}
+},15000);

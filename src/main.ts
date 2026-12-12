@@ -1,9 +1,33 @@
 import { startServer } from "./server";
 import type { Assets } from "./api/handler";
-import { loadConfig } from "./config";
+import { loadConfig, type Config } from "./config";
+const usage=`Usage: cpa-usage [options]
+
+Options:
+  -h, --help           Show this help and exit
+  --collect[=BOOL]     Enable collection (default)
+  --no-collect[=BOOL]  Disable collection for report-only mode
+
+Environment:
+  COLLECT=BOOL         Enable or disable collection
+  NO_COLLECT=BOOL      Negated collection setting; overrides COLLECT
+  DATA_DIR=PATH        Local data directory (default: ./data)
+  HOST=ADDRESS        Listen address (default: 127.0.0.1)
+  PORT=NUMBER         Listen port (default: 3000)
+  MANAGEMENT_PASSWORD CPA management password; not needed in report-only mode
+  CPA_MANAGEMENT_URL  CPA management API URL
+
+BOOL accepts true, false, 1, or 0. --no-collect=false enables collection.
+CLI flags override the environment; the last collection flag wins.`;
 export async function runApp(assets:Assets){
-  const config=loadConfig(process.env,process.cwd(),process.argv.slice(2));
-  const app=await startServer(config,assets);
+  const args=process.argv.slice(2);
+  if(args.includes("--help")||args.includes("-h")){console.log(usage);return;}
+  let config:Config;
+  try{config=loadConfig(process.env,process.cwd(),args);}
+  catch(error){console.error(`${error instanceof Error?error.message:"Invalid configuration"}\n\n${usage}`);process.exitCode=2;return;}
+  let app:Awaited<ReturnType<typeof startServer>>;
+  try{app=await startServer(config,assets);}
+  catch(error){console.error(error instanceof Error?error.message:"Unable to start CPA usage");process.exitCode=1;return;}
   console.log(`CPA usage: ${app.server.url}`);
   console.log(config.collect?"Collection enabled":"Report-only mode: collection disabled");
   const stop=()=>{void app.close().then(()=>process.exit(0)).catch(()=>process.exit(1));};
