@@ -38,3 +38,14 @@ test("hourly chart buckets preserve dates, fill empty hours, and keep Unknown se
   expect(buckets.map(([key])=>key)).toEqual(["2026-12-11T23:00:00Z","2026-12-12T00:00:00Z","2026-12-12T01:00:00Z","Unknown"]);
   expect(buckets[1][1].total).toBe(0);
 });
+
+test("header reset drift groups around API anchors without merging distinct API resets",()=>{
+  const api={source:"quota-api",resetEstimated:false,startAt:"2026-12-01T00:00:00Z",endAt:"2026-12-08T00:00:00Z",observedAt:"2026-12-01T01:00:00Z",durationSeconds:604800};
+  const header={...api,source:"response-header",startAt:"2026-12-01T00:00:03Z",endAt:"2026-12-08T00:00:03Z",observedAt:"2026-12-01T02:00:00Z"};
+  const grouped=windowsFor([header,api]);
+  expect(grouped).toHaveLength(1);expect(grouped[0].end).toBe(Date.parse(api.endAt));expect(grouped[0].points).toHaveLength(2);
+  expect(windowsFor([api,{...api,endAt:"2026-12-08T00:00:01Z"},{...api,endAt:"2026-12-08T00:00:02Z"}])).toHaveLength(1);
+  expect(windowsFor([api,{...header,source:"quota-api"}])).toHaveLength(2);
+  expect(windowsFor([api,{...header,endAt:"2026-12-08T01:00:00Z"}])).toHaveLength(2);
+  expect(windowsFor([header,{...header,endAt:"2026-12-08T00:00:05Z"}])).toHaveLength(1);
+});

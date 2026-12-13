@@ -94,3 +94,95 @@ test("cost cards show unavailable and partial estimates without turning pricing 
     if(available){expect(get("daily").children[0].children[0].title).toContain(partial?"$0.25":"Unpriced");expect(get("daily-cost").children[0].children[0].title).toContain(partial?"$0.25":"Unpriced");}
   }
 });
+
+test("account value tab loads every request page and calculates in the browser",async()=>{
+  const assets=await buildAssets();
+  expect(assets["/value"].body).toContain('id="value-view"');
+  class Element {
+    value="";textContent="";dataset={};style={};children:Element[]=[];hidden=false;
+    get options(){return this.children;}append(...children:Element[]){this.children.push(...children);}
+    replaceChildren(...children:Element[]){this.children=children;}contains(){return false;}setAttribute(){}removeAttribute(){}
+  }
+  const nodes=new Map<string,Element>(),paths:string[]=[];
+  const get=(id:string)=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id)!;};
+  const job={enabled:false,running:false,stale:false,lastSuccess:null,lastError:null,nextAttempt:null};
+  const points=[0,20].map((used,index)=>({authIndex:"one",accountName:"Account",kind:"5-hour",scope:"main",durationSeconds:18000,startAt:"2026-12-11T00:00:00Z",endAt:"2026-12-11T05:00:00Z",observedAt:`2026-12-11T0${index}:00:00Z`,usedPercent:used,remainingPercent:100-used}));
+  const requests=Array.from({length:201},()=>({authIndex:"one",timestamp:"2026-12-11T00:30:00Z",cost:{usd:1}}));
+  new Script(assets["/app.js"].body).runInNewContext({
+    document:{getElementById:get,createElement:()=>new Element(),createElementNS:()=>new Element(),documentElement:new Element(),activeElement:null},location:{pathname:"/value"},window:{addEventListener(){}},
+    localStorage:{getItem(){return null;},setItem(){}},matchMedia:()=>({matches:false}),URLSearchParams,AbortController,
+    async fetch(path:string){paths.push(path);return {ok:true,async json(){
+      if(path.includes("quota/history"))return {points};
+      if(path.includes("quota/accounts"))return {accounts:[{authIndex:"one",name:"Account"}]};
+      if(path.includes("usage/requests")){const offset=Number(new URLSearchParams(path.split("?")[1]).get("offset"));return {rows:requests.slice(offset,offset+200),total:requests.length};}
+      return {usage:job,quota:job,accounts:[],history:{lastError:null}};
+    }};},setInterval(){},
+  });
+  await Bun.sleep(0);
+  expect(get("message").textContent).toBe("");
+  expect(paths.filter(path=>path.includes("usage/requests"))).toHaveLength(2);
+  expect(get("value-windows").children[0].children[4].textContent).toBe("$1,005.00");
+  expect(get("value-charts").children).toHaveLength(1);
+  expect(get("value-charts").children[0].children[0].children[0].textContent).toBe("Account · 5-hour");
+  expect(get("usage-view").hidden).toBe(true);expect(get("value-view").hidden).toBe(false);
+});
+
+test("quota and value charts keep the same account and window order, including monthly",async()=>{
+  const {renderQuota}=await import("../src/web/quota");
+  const {renderValue}=await import("../src/web/value");
+  const original=globalThis.document;
+  class Element {
+    value="";textContent="";dataset={};style={};children:Element[]=[];
+    get options(){return this.children;}append(...children:Element[]){this.children.push(...children);}
+    replaceChildren(...children:Element[]){this.children=children;}contains(){return false;}setAttribute(){}
+  }
+  const nodes=new Map<string,Element>();const get=(id:string)=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id)!;};
+  (globalThis as any).document={getElementById:get,createElement:()=>new Element(),createElementNS:()=>new Element(),activeElement:null};
+  const points:any[]=[];
+  // Encounter order and latest-window order intentionally disagree with display order.
+  for(const [name,authIndex,kind,durationSeconds] of [["Zulu","z","monthly",2592000],["Alpha","a","weekly",604800],["Alpha","a","5-hour",18000],["Alpha","a","monthly",2592000]] as const){
+    for(const [index,usedPercent] of [10,30].entries())points.push({accountName:name,authIndex,kind,durationSeconds,scope:"main",scopeLabel:"Codex",source:"quota-api",intervalMs:600000,usedPercent,remainingPercent:100-usedPercent,startAt:"2026-12-01T00:00:00Z",endAt:new Date(Date.parse("2026-12-01T00:00:00Z")+durationSeconds*1000).toISOString(),observedAt:`2026-12-01T0${index}:00:00Z`});
+  }
+  const choices={accounts:[{authIndex:"a",name:"Alpha"},{authIndex:"z",name:"Zulu"}],kinds:["monthly","weekly","5-hour"],scopes:[{id:"main",label:"Codex"}]};
+  try{
+    renderQuota({points},choices);
+    renderValue([...points].reverse(),["a","z"].map(authIndex=>({authIndex,timestamp:"2026-12-01T00:30:00Z",cost:{usd:30}})),choices);
+    const titles=(id:string)=>get(id).children.map(panel=>panel.children[0].children[0].textContent.replace(" · Codex", ""));
+    expect(titles("quota-charts")).toEqual(["Alpha · 5-hour","Alpha · weekly","Alpha · monthly","Zulu · monthly"]);
+    expect(titles("value-charts")).toEqual(titles("quota-charts"));
+  }finally{if(original)(globalThis as any).document=original;else delete (globalThis as any).document;}
+});
+
+test("Through filters preserve hidden successor resets for estimates and chart boundaries",async()=>{
+  const assets=await buildAssets();
+  class Element {
+    value="";textContent="";dataset={};style={};attrs:Record<string,string>={};children:Element[]=[];hidden=false;
+    get options(){return this.children;}append(...children:Element[]){this.children.push(...children);}
+    replaceChildren(...children:Element[]){this.children=children;}contains(){return false;}
+    setAttribute(key:string,value:string){this.attrs[key]=value;}removeAttribute(){}
+  }
+  const point=(startAt:string,observedAt:string,usedPercent:number)=>({authIndex:"one",accountName:"Account",kind:"5-hour",scope:"main",durationSeconds:18000,startAt,endAt:new Date(Date.parse(startAt)+18000000).toISOString(),observedAt,usedPercent,remainingPercent:100-usedPercent});
+  const points=[point("2026-12-11T23:30:00Z","2026-12-11T23:40:00Z",0),point("2026-12-11T23:30:00Z","2026-12-12T01:00:00Z",20),point("2026-12-12T00:30:00Z","2026-12-12T00:40:00Z",0),point("2026-12-12T00:30:00Z","2026-12-12T01:10:00Z",20)];
+  const job={enabled:false,running:false,stale:false,lastSuccess:null,lastError:null,nextAttempt:null};
+  for(const through of ["","2026-12-11"]){
+    const nodes=new Map<string,Element>();const get=(id:string)=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id)!;};
+    get("v-through").value=through;
+    new Script(assets["/app.js"].body).runInNewContext({
+      document:{getElementById:get,createElement:()=>new Element(),createElementNS:()=>new Element(),documentElement:new Element(),activeElement:null},location:{pathname:"/value"},window:{addEventListener(){}},
+      localStorage:{getItem(){return null;},setItem(){}},matchMedia:()=>({matches:false}),URLSearchParams,AbortController,
+      async fetch(path:string){return {ok:true,async json(){
+        if(path.includes("quota/history"))return {points};
+        if(path.includes("quota/accounts"))return {accounts:[{authIndex:"one",name:"Account"}]};
+        if(path.includes("usage/requests"))return {total:1,rows:[{authIndex:"one",timestamp:"2026-12-12T00:50:00Z",cost:{usd:10}}]};
+        return {usage:job,quota:job,accounts:[],history:{lastError:null}};
+      }};},setInterval(){},
+    });
+    await Bun.sleep(0);
+    expect(get("message").textContent).toBe("");
+    const rows=get("value-windows").children;
+    expect(rows).toHaveLength(through?1:2);
+    expect(rows.at(-1)!.children[4].textContent).toBe("Unestimated");
+    const ranges=get("value-charts").children[0].children[1].children[0].children.filter(child=>child.attrs["aria-label"]);
+    expect(ranges[0].attrs["aria-label"]).toContain("2026-12-12 00:30:00 UTC");
+  }
+});

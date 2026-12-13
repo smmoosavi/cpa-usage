@@ -6,7 +6,7 @@ import { extract, type Usage } from "../models/usage";
 import type { Pricing } from "../pricing/catalog";
 import { extractQuota, extractHeaderQuota, type QuotaPoint, type QuotaSnapshot } from "../models/quota";
 
-export type UsageFilter = { from?: string; to?: string; model?: string; provider?: string; status?: string; search?: string };
+export type UsageFilter = { from?: string; to?: string; account?: string; model?: string; provider?: string; status?: string; search?: string };
 export type QuotaFilter = { from?: string; to?: string; account?: string; kind?: string; scope?: string };
 const tokenFields = ["input", "output", "total", "cached", "cacheWrite", "uncached", "unclassified", "reasoning"] as const;
 const digest = (raw: string) => new Bun.CryptoHasher("sha256").update(raw).digest("hex");
@@ -82,7 +82,7 @@ export class Store {
   async indexFile(kind: "usage" | "quota", name: string) {
     const raw = await readFile(join(this.directory, kind, name), "utf8");
     // Changing the normalized format transparently reindexes existing raw files.
-    const hash = digest((kind==="usage"?"pricing-v2\0":"header-quota-v2\0")+raw);
+    const hash = digest((kind==="usage"?"account-v3\0":"header-quota-v2\0")+raw);
     const previous = this.db.query("SELECT digest FROM sources WHERE kind=? AND name=?").get(kind, name) as { digest: string } | null;
     if (previous?.digest === hash) return;
     let parsed:unknown;
@@ -131,6 +131,7 @@ export class Store {
       if (value) { clauses.push(`${field} ${operator} ?`); params.push(value); }
     }
     if (filter.status) { clauses.push("failed=?"); params.push(filter.status === "failed" ? "1" : "0"); }
+    if (filter.account) { clauses.push("json_extract(data,'$.authIndex')=?"); params.push(filter.account); }
     if (filter.search) { clauses.push("(instr(lower(model),lower(?))>0 OR instr(lower(provider),lower(?))>0)"); params.push(filter.search, filter.search); }
     return { sql: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", params };
   }

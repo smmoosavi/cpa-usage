@@ -4,6 +4,11 @@ export const compact=(value:number)=>new Intl.NumberFormat(undefined,{notation:"
 export const instant=(value:string|number)=>new Date(value).toISOString().replace("T"," ").slice(0,19);
 export const seconds=(value:number|null)=>value===null?"—":`${(value/1000).toFixed(2)} s`;
 export const percent=(value:number)=>`${(value*100).toFixed(1)}%`;
+// Keep report charts stable as observations arrive: account, window length, scope.
+export function reportOrder(a:{name:string;account:string;kind:string;scope?:string},b:{name:string;account:string;kind:string;scope?:string}){
+  const rank=(kind:string)=>({"5-hour":0,weekly:1,monthly:2}[kind]??3);
+  return a.name.localeCompare(b.name)||a.account.localeCompare(b.account)||rank(a.kind)-rank(b.kind)||a.kind.localeCompare(b.kind)||(a.scope??"main").localeCompare(b.scope??"main");
+}
 export const make=(tag:string,text?:string,className?:string):any=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(className)node.className=className;return node;};
 export const svgNode=(tag:string,attrs:Record<string,any>={},text?:string):any=>{const node=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [key,value]of Object.entries(attrs))node.setAttribute(key,String(value));if(text!==undefined)node.textContent=text;return node;};
 export function options(id:string,items:{value:string;label:string}[],all:string){

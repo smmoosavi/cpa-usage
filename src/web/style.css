@@ -129,3 +129,5 @@ a { color: var(--primary); text-decoration: none; }
 .usage-stats { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 .pricing-note { margin-top: 12px; font-size: 12px; }
 .cost-panel { grid-column: 1 / -1; }
+.value-chart-note { padding: 0 20px 16px; font-size: 11px; }
+#value-charts g:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }

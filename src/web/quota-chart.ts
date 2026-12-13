@@ -2,12 +2,16 @@ import {make,svgNode,full,instant} from "./shared";
 export function canConnect(previous:any,point:any){return !!previous&&point.remainingPercent!==null&&previous.remainingPercent!==null&&Date.parse(point.observedAt)-Date.parse(previous.observedAt)<=1.5*Math.max(point.intervalMs,previous.intervalMs)&&Date.parse(point.startAt)<=Date.parse(previous.endAt);}
 export function windowsFor(points:any[]) {
   const windows=new Map<string,any>();
-  // Anchor on explicit resets first; rounded countdowns may drift by a second.
-  for(const point of [...points.filter(point=>!point.resetEstimated),...points.filter(point=>point.resetEstimated)]){
+  // API reset timestamps can drift by 1–2 seconds; headers can drift a little further.
+  const priority=(point:any)=>point.resetEstimated?2:point.source==="response-header"?1:0;
+  for(const point of [...points].sort((a,b)=>priority(a)-priority(b))){
     const end=Date.parse(point.endAt),key=point.endAt+'|'+point.durationSeconds;
     let window=windows.get(key);
-    if(!window&&point.resetEstimated)window=[...windows.values()].filter(window=>window.duration===point.durationSeconds&&Math.abs(window.end-end)<=2000).sort((a,b)=>Number(a.estimated)-Number(b.estimated)||Math.abs(a.end-end)-Math.abs(b.end-end))[0];
-    if(!window){window={start:Date.parse(point.startAt),end,duration:point.durationSeconds,estimated:!!point.resetEstimated,points:[]};windows.set(key,window);}window.points.push(point);
+    const distance=(window:any)=>point.resetEstimated?Math.min(Math.abs(window.end-end),...[...window.explicitEnds].map((anchor:number)=>Math.abs(anchor-end))):Math.abs(window.end-end);
+    if(!window)window=[...windows.values()].filter(window=>window.duration===point.durationSeconds&&distance(window)<=(!point.resetEstimated&&point.source==="response-header"?5000:2000)).sort((a,b)=>Number(a.estimated)-Number(b.estimated)||distance(a)-distance(b))[0];
+    if(!window){window={start:Date.parse(point.startAt),end,duration:point.durationSeconds,estimated:!!point.resetEstimated,points:[],explicitEnds:new Set<number>()};windows.set(key,window);}
+    if(!point.resetEstimated)window.explicitEnds.add(end);
+    window.points.push(point);
   }
   for(const window of windows.values())window.points.sort((a,b)=>a.observedAt.localeCompare(b.observedAt));
   return [...windows.values()].sort((a,b)=>a.start-b.start);

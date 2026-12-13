@@ -10,6 +10,7 @@ export async function buildAssets(minify=false):Promise<Assets>{
     "/":{body:html,contentType:"text/html;charset=utf-8"},
     "/usage":{body:html,contentType:"text/html;charset=utf-8"},
     "/quota":{body:html,contentType:"text/html;charset=utf-8"},
+    "/value":{body:html,contentType:"text/html;charset=utf-8"},
     "/app.css":{body:await Bun.file(join(root,"src/web/style.css")).text(),contentType:"text/css;charset=utf-8"},
     "/app.js":{body:await browser.outputs[0].text(),contentType:"text/javascript;charset=utf-8"},
   };

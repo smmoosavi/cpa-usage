@@ -11,7 +11,7 @@ async function temporary(run:(directory:string)=>Promise<void>){const directory=
 async function waitFor(condition:()=>boolean){const end=Date.now()+5000;while(!condition()){if(Date.now()>end)throw new Error("Timed out");await Bun.sleep(5);}}
 
 test("HTTP server ingests legacy and new history automatically and serves only normalized data",async()=>temporary(async root=>{
-  await Bun.write(join(root,"usage","old.json"),JSON.stringify([{timestamp:"2026-12-11T12:00:00Z",model:"one",tokens:{total_tokens:5},api_key:"SECRET"}]));
+  await Bun.write(join(root,"usage","old.json"),JSON.stringify([{timestamp:"2026-12-11T12:00:00Z",auth_index:"account-one",model:"one",tokens:{total_tokens:5},api_key:"SECRET"}]));
   const app=await startServer({...loadConfig({PRICING:"false"},root),port:0},{"/":{body:"<h1>Test</h1>",contentType:"text/html"}},false);
   const get=(path:string)=>fetch(new URL(path,app.server.url));
   try {
@@ -20,6 +20,8 @@ test("HTTP server ingests legacy and new history automatically and serves only n
     expect((await get("/api/usage/requests?from=2026-12-11T12:00:00Z")).status).toBe(200);
     expect((await (await get("/api/usage/requests?to=2026-12-11T12:00:00Z")).json()).total).toBe(0);
     expect(await (await get("/api/usage/requests")).text()).not.toContain("SECRET");
+    expect((await (await get("/api/usage/requests?account=account-one")).json()).rows[0].authIndex).toBe("account-one");
+    expect((await (await get("/api/usage/summary?account=missing")).json()).totals.requests).toBe(0);
     expect((await get("/api/usage/requests?limit=-1")).status).toBe(400);
     expect((await get("/api/quota/history?from=bad")).status).toBe(400);
     expect((await get("/.env")).status).toBe(404);

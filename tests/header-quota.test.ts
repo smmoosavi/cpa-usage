@@ -68,7 +68,8 @@ test("rounded countdowns stay in one window and explicit boundaries anchor infer
   const explicit={...first,resetEstimated:false,endAt:"2026-12-11T12:01:00.500Z",startAt:"2026-12-11T07:01:00.500Z",observedAt:"2026-12-11T12:00:01.000Z"};
   const windows=windowsFor([first,second,explicit]);expect(windows).toHaveLength(1);expect(windows[0].end).toBe(Date.parse(explicit.endAt));
   expect(windows[0].points.map((point:any)=>point.observedAt)).toEqual([first.observedAt,explicit.observedAt,second.observedAt]);
-  expect(windowsFor([explicit,{...explicit,endAt:second.endAt}])).toHaveLength(2);
+  expect(windowsFor([explicit,{...explicit,endAt:second.endAt}])).toHaveLength(1);
+  expect(windowsFor([explicit,{...explicit,endAt:"2026-12-11T12:02:00.500Z"}])).toHaveLength(2);
 });
 test("failed API usage snapshots still refresh header account metadata independently of quota windows",async()=>temporary(async root=>{
   const store=await Store.open(root);

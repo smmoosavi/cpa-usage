@@ -1,5 +1,6 @@
 type RecordData = Record<string, any>;
 export type Usage = {
+  authIndex?: string | null;
   timestamp: string | null; model: string; provider: string; failed: boolean;
   input: number; output: number; total: number; cached: number; cacheWrite: number;
   uncached: number; unclassified: number;
@@ -23,6 +24,7 @@ export function extract(raw: RecordData): Usage {
   const cacheWrite = number(breakdown.input?.cache_write_tokens, tokens.cache_creation_tokens) ?? 0;
   const time = typeof raw.timestamp === "string" ? Date.parse(raw.timestamp) : NaN;
   return {
+    authIndex: typeof (raw.auth_index ?? raw.authIndex) === "string" && (raw.auth_index ?? raw.authIndex).trim() ? (raw.auth_index ?? raw.authIndex).trim() : null,
     timestamp: Number.isFinite(time) ? new Date(time).toISOString() : null,
     model: label(raw.model), provider: label(raw.provider), failed: raw.failed === true,
     input, output, total, cached, cacheWrite,

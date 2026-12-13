@@ -12,7 +12,7 @@ export function createHandler(store:Store,collectors:Collectors,assets:Assets={}
       if(bounds.from&&bounds.to&&Date.parse(bounds.from)>=Date.parse(bounds.to))return json({error:"from must be earlier than to"},400);
       if(path==="/api/status")return json({startedAt,now:new Date().toISOString(),...collectors.status(),history:historyStatus(),pricing:store.pricing?.status()??{available:false}});
       if(path==="/api/usage/summary"||path==="/api/usage/requests") {
-        const filter={...bounds,model:params.get("model")||undefined,provider:params.get("provider")||undefined,status:params.get("status")||undefined,search:params.get("search")||undefined};
+        const filter={...bounds,account:params.get("account")||undefined,model:params.get("model")||undefined,provider:params.get("provider")||undefined,status:params.get("status")||undefined,search:params.get("search")||undefined};
         if(filter.status&&!['ok','failed'].includes(filter.status))return json({error:"Invalid status"},400);
         if(path.endsWith("summary"))return json({...store.summary(filter),choices:store.usageChoices(),pricing:store.pricing?.status()??{available:false}});
         const limit=Number(params.get("limit")??50),offset=Number(params.get("offset")??0);

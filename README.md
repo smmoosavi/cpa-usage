@@ -107,3 +107,24 @@ another container.
 
 See [systemd deployment](docs/systemd.md) for installing the user service,
 viewing logs, and keeping collection running after logout.
+
+## Account allowance value
+
+The **Account value** tab estimates the API-equivalent USD value of a full weekly
+5-hour, or monthly allowance independently for each account and reset window. The browser
+matches account-linked request costs to quota observations and calculates
+`matched cost × 100 / consumed percentage points`. Values assume a constant
+allowance value within that window; weekly, 5-hour, and monthly estimates overlap and must
+not be added together. Filters select windows overlapping the chosen UTC dates.
+
+One observation, no measurable consumption, no matching cost, or unpriced matching
+requests leaves a window **Unestimated**. Quota decreases and unknown percentages
+break observation segments. Missing usage or consumption outside this collector
+can underestimate value; small quota changes are sensitive to rounding. These are
+API token equivalents, not subscription prices. No estimates carry across windows.
+
+Usage records expose `authIndex` (null when absent in raw history). Both
+`GET /api/usage/requests` and `GET /api/usage/summary` accept an `account` filter.
+Existing saved raw history is reindexed automatically to recover account IDs.
+The tab reads the existing paginated request and quota endpoints; the API does not
+calculate allowance values.

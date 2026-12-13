@@ -74,3 +74,18 @@ test("mixed legacy batches retain valid entries and equivalent timestamp bounds 
     expect(store.quotaHistory({to:"2026-12-11T13:00:00+01:00"})).toHaveLength(0);
   }finally{store.close();}
 }));
+
+test("account identity and filtering survive reindexing old raw history",async()=>temporary(async root=>{
+  const store=await Store.open(root);
+  try{
+    const name=await store.save("usage",JSON.stringify([{...raw(),auth_index:"one"},{...raw(),authIndex:"two"},raw()]));
+    // Simulate the old normalization, where saved request records lacked account identity.
+    store.db.exec("UPDATE usage SET data=json_remove(data,'$.authIndex'); UPDATE sources SET digest='old-format'");
+    await store.indexFile("usage",name);
+    expect(store.requests({account:"one"}).rows[0].authIndex).toBe("one");
+    expect(store.requests({account:"two"}).total).toBe(1);
+    expect((store.summary({account:"one"}).totals as any).requests).toBe(1);
+    expect(store.requests({account:"missing"}).total).toBe(0);
+    expect(store.requests().total).toBe(3);
+  }finally{store.close();}
+}));
