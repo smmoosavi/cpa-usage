@@ -28,3 +28,9 @@ test("CLI controls override environment, support both polarities and use the las
   expect(()=>loadConfig({},".",["--collect=invalid"])).toThrow("--collect must be");
   expect(()=>loadConfig({},".",["--unknown"])).toThrow("Unknown argument");
 });
+
+test("pricing downloads are independent of usage collection and can be disabled for offline reports",()=>{
+  expect(loadConfig({COLLECT:"false"}).pricing).toBe(true);
+  expect(loadConfig({PRICING:"false"}).pricing).toBe(false);
+  expect(()=>loadConfig({PRICING:"invalid"})).toThrow("PRICING must be");
+});

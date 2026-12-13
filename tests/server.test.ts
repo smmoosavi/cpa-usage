@@ -12,7 +12,7 @@ async function waitFor(condition:()=>boolean){const end=Date.now()+5000;while(!c
 
 test("HTTP server ingests legacy and new history automatically and serves only normalized data",async()=>temporary(async root=>{
   await Bun.write(join(root,"usage","old.json"),JSON.stringify([{timestamp:"2026-12-11T12:00:00Z",model:"one",tokens:{total_tokens:5},api_key:"SECRET"}]));
-  const app=await startServer({...loadConfig({},root),port:0},{"/":{body:"<h1>Test</h1>",contentType:"text/html"}},false);
+  const app=await startServer({...loadConfig({PRICING:"false"},root),port:0},{"/":{body:"<h1>Test</h1>",contentType:"text/html"}},false);
   const get=(path:string)=>fetch(new URL(path,app.server.url));
   try {
     expect((await (await get("/api/usage/summary")).json()).totals.requests).toBe(1);
@@ -52,7 +52,7 @@ test("quota retries only failures, preserves successful accounts, then waits for
 
 test("unavailable collectors do not stop HTTP serving and can be shut down during retries",async()=>temporary(async root=>{
   const endpoint=Bun.serve({hostname:"127.0.0.1",port:0,fetch(){return new Response("unavailable",{status:503});}});
-  const app=await startServer({...loadConfig({},root),port:0,password:"test",managementUrl:endpoint.url.href.replace(/\/$/,""),usageUrl:endpoint.url.href,usageIntervalMs:20,retryDelayMs:1000});
+  const app=await startServer({...loadConfig({PRICING:"false"},root),port:0,password:"test",managementUrl:endpoint.url.href.replace(/\/$/,""),usageUrl:endpoint.url.href,usageIntervalMs:20,retryDelayMs:1000});
   try{
     await waitFor(()=>app.collectors.usage.lastError!==null);
     expect((await fetch(new URL("/api/status",app.server.url))).status).toBe(200);
@@ -68,7 +68,7 @@ test("collector status never exposes malformed response bodies and accounts adve
     if(mode==="envelope")return new Response(`{\"${secret}\":`);
     return Response.json({status_code:200,body:`{\"${secret}\":`});
   }});
-  const app=await startServer({...loadConfig({},root),port:0,password:"test",managementUrl:endpoint.url.href.replace(/\/$/,""),retryDelayMs:1},{},false);
+  const app=await startServer({...loadConfig({PRICING:"false"},root),port:0,password:"test",managementUrl:endpoint.url.href.replace(/\/$/,""),retryDelayMs:1},{},false);
   try {
     for(const value of ["credentials","envelope","body"]){mode=value;await app.collectors.runQuota();const status=await(await fetch(new URL("/api/status",app.server.url))).text();expect(status).not.toContain(secret);expect(status).toContain("Invalid");}
     const status=app.collectors.status();expect(status.accounts[0].nextAttempt).toBe(status.quota.nextAttempt);expect(status.accounts[0].nextAttempt).not.toBeNull();
@@ -80,7 +80,7 @@ test("collector status never exposes malformed response bodies and accounts adve
 test("legacy import errors do not hide current data or warnings",async()=>temporary(async root=>{
   await Bun.write(join(root,"data","usage","current.json"),"[{\"model\":\"current\"}]");
   await Bun.write(join(root,"broken-legacy"),"not a directory");
-  const config={...loadConfig({},root),port:0,legacy:{usage:[join(root,"broken-legacy")],quota:[]}};
+  const config={...loadConfig({PRICING:"false"},root),port:0,legacy:{usage:[join(root,"broken-legacy")],quota:[]}};
   const app=await startServer(config,{},false);
   try {
     expect(app.store.requests().total).toBe(1);
@@ -98,7 +98,7 @@ test("report-only mode indexes local history and serves reports without any upst
   let requests=0;
   const endpoint=Bun.serve({hostname:"127.0.0.1",port:0,fetch(){requests++;return new Response("Unexpected request",{status:500});}});
   await Bun.write(join(root,"data","usage","local.json"),'[{"model":"offline","tokens":{"total_tokens":3}}]');
-  const config={...loadConfig({COLLECT:"false"},root),port:0,managementUrl:endpoint.url.href.replace(/\/$/,""),usageUrl:endpoint.url.href,usageIntervalMs:10};
+  const config={...loadConfig({COLLECT:"false",PRICING:"false"},root),port:0,managementUrl:endpoint.url.href.replace(/\/$/,""),usageUrl:endpoint.url.href,usageIntervalMs:10};
   const app=await startServer(config);
   try {
     const status=await(await fetch(new URL("/api/status",app.server.url))).json();

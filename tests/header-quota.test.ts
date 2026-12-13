@@ -49,7 +49,7 @@ test("old indexes automatically backfill headers, merge API points, and remain i
 }));
 test("fresh headers keep quota data current during an API outage without hiding API failure",async()=>temporary(async root=>{
   const endpoint=Bun.serve({hostname:"127.0.0.1",port:0,fetch(){return new Response("Unavailable",{status:503});}});
-  const app=await startServer({...loadConfig({},root),port:0,password:"test",managementUrl:endpoint.url.href.replace(/\/$/,""),retryDelayMs:1},{},false);
+  const app=await startServer({...loadConfig({PRICING:"false"},root),port:0,password:"test",managementUrl:endpoint.url.href.replace(/\/$/,""),retryDelayMs:1},{},false);
   try{
     await app.store.save("usage",JSON.stringify([record(new Date().toISOString())]));await app.collectors.runQuota();
     const status=await(await fetch(new URL("/api/status",app.server.url))).json();

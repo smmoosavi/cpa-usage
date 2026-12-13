@@ -49,6 +49,36 @@ CLI flags override the environment; the last flag wins. `--collect=false` and
 Report-only mode still indexes local history and refreshes the UI. No management
 password is needed. Point `DATA_DIR` at your local copy of the server's data.
 
+## Estimated API token cost
+
+The usage dashboard estimates USD API token cost from the
+[LiteLLM pricing catalog](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json).
+Pricing downloads at startup and every 24 hours, independently of CPA collection.
+`COLLECT=false` prevents usage and quota collection; it still allows pricing downloads.
+Set `PRICING=false` to disable pricing downloads as well and use saved prices offline.
+
+Immutable daily pricing observations live in `data/pricing/`, excluded from Git.
+Each snapshot records its observation time, pinned LiteLLM commit, source URL,
+and SHA-256 hash of normalized prices. Back up these files with your usage history.
+Failed refreshes retain saved prices and retry after an hour. Without a valid saved
+snapshot, the dashboard shows **Cost unavailable** and continues reporting usage.
+Unknown models, unsupported tiers, missing rates, and incomplete token counts remain
+**Unpriced**; partial totals show how many requests were priced.
+
+Each request uses the latest snapshot observed by its timestamp. Requests older
+than the first snapshot (or without a timestamp) use the earliest saved prices,
+explicitly marked as an assumption. Observations do not establish when a provider
+actually changed its prices. Existing estimates can change if earlier pricing
+history is imported; raw token records remain unchanged.
+
+Estimates separate uncached input, cache reads/writes, and output, applying served
+service tiers and supported long-context rates. Reasoning already included in
+output is not charged twice. Codex models use OpenAI catalog entries; Claude uses
+Anthropic entries. Other providers require an exact catalog provider match.
+Cache writes without duration details use the base cache-write rate. These are
+API token equivalents, excluding tool fees, regional surcharges, and subscription
+charges. They are estimates rather than invoices.
+
 ## Development
 
 ```sh

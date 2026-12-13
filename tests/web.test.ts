@@ -62,3 +62,35 @@ test("report-only cards hide poll-based usage freshness but retain quota observa
   expect(cards[0].children.map(child=>child.textContent).join(" ")).not.toContain("Freshness:");
   expect(cards[1].children.map(child=>child.textContent).join(" ")).toContain("Freshness: Stale");
 });
+
+test("cost cards show unavailable and partial estimates without turning pricing failures into report errors",async()=>{
+  const assets=await buildAssets();
+  class Element {
+    value="";textContent="";dataset={};style={};children:Element[]=[];hidden=false;title="";
+    get options(){return this.children;}
+    append(...children:Element[]){this.children.push(...children);}
+    replaceChildren(...children:Element[]){this.children=children;}
+    contains(){return false;}setAttribute(){}removeAttribute(){}querySelectorAll(){return [];}
+  }
+  for(const state of ["unavailable","partial","unpriced"]){
+    const available=state!=="unavailable",partial=state==="partial";
+    const nodes=new Map<string,Element>();const get=(id:string)=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id)!;};
+    const job={enabled:false,running:false,stale:false,lastSuccess:null,lastError:null,nextAttempt:null};
+    const totals={requests:2,total:20,input:10,output:10,cached:0,failures:0,averageLatencyMs:null,costUsd:partial?0.25:null,pricedRequests:partial?1:0,unpricedRequests:partial?1:2,assumedPriceRequests:partial?1:0};
+    const summary={choices:{models:[],providers:[]},totals,byDay:{"2026-12-11":totals},byHour:{},byModel:{example:totals},pricing:{available,enabled:true,observedAt:"2026-12-13T00:00:00Z"}};
+    new Script(assets["/app.js"].body).runInNewContext({
+      document:{getElementById:get,createElement:()=>new Element(),documentElement:new Element(),activeElement:null},location:{pathname:"/usage"},window:{addEventListener(){}},
+      localStorage:{getItem(){return null;},setItem(){}},matchMedia:()=>({matches:false}),URLSearchParams,AbortController,
+      async fetch(path:string){return {ok:true,async json(){return path.includes("summary")?summary:path.includes("requests")?{rows:[],total:0}:{usage:job,quota:job,accounts:[],history:{lastError:null}};}};},setInterval(){},
+    });
+    await Bun.sleep(0);
+    expect(get("message").textContent).toBe("");
+    const cost=get("usage-cards").children.at(-1)!;
+    expect(cost.children[1].textContent).toBe(partial?"$0.25":available?"Unpriced":"Cost unavailable");
+    expect(cost.children[0].textContent).toBe(partial?"Estimated API token cost (partial)":"Estimated API token cost");
+    expect(get("pricing-note").textContent).toContain(partial?"earliest saved prices":available?"LiteLLM":"Cost unavailable");
+    expect(get("daily-cost").children).toHaveLength(1);
+    expect(get("models").children[0].children[0].children[1].textContent).toContain(partial?"$0.25":available?"Unpriced":"Cost unavailable");
+    if(available){expect(get("daily").children[0].children[0].title).toContain(partial?"$0.25":"Unpriced");expect(get("daily-cost").children[0].children[0].title).toContain(partial?"$0.25":"Unpriced");}
+  }
+});

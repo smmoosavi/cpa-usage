@@ -29,6 +29,7 @@ export function loadConfig(env: Record<string,string|undefined> = process.env, c
   return {
     cwd, collect, host:env.HOST ?? "127.0.0.1", port, password:env.MANAGEMENT_PASSWORD ?? "",
     dataDirectory:resolve(cwd,env.DATA_DIR ?? "data"), managementUrl,
+    pricing:env.PRICING!==undefined?boolean(env.PRICING,"PRICING"):true,
     usageUrl:env.CPA_USAGE_URL ?? `${managementUrl}/observability/usage/queue`,
     usageIntervalMs:positive(env.CPA_USAGE_INTERVAL_MS,10000,"CPA_USAGE_INTERVAL_MS"),
     quotaCron:"*/10 * * * *", quotaIntervalMs:600000, requestTimeoutMs:30000, retryDelayMs:2000,

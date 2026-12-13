@@ -4,6 +4,8 @@ export type Usage = {
   input: number; output: number; total: number; cached: number; cacheWrite: number;
   uncached: number; unclassified: number;
   reasoning: number; latency: number | null; ttft: number | null;
+  serviceTier?: string; cacheWrite1h?: number; cacheWrite12h?: number;
+  tokenCountsKnown?: boolean;
 };
 const number = (...values: unknown[]): number | null => {
   for (const value of values) if (typeof value === "number" && Number.isFinite(value) && value >= 0) return value;
@@ -27,6 +29,10 @@ export function extract(raw: RecordData): Usage {
     uncached: number(breakdown.input?.uncached_tokens) ?? Math.max(0, input - cached - cacheWrite),
     unclassified: number(breakdown.unclassified_tokens) ?? Math.max(0, total - input - output),
     reasoning: number(breakdown.output?.reasoning_tokens, tokens.reasoning_tokens) ?? 0,
+    serviceTier: label(raw.effective_service_tier ?? raw.response_service_tier ?? raw.upstream_service_tier ?? raw.service_tier ?? "default"),
+    cacheWrite1h: number(tokens.cache_creation_1h_tokens, raw.cache_details?.ephemeral_1h_input_tokens) ?? 0,
+    cacheWrite12h: number(tokens.cache_creation_12h_tokens, raw.cache_details?.ephemeral_12h_input_tokens) ?? 0,
+    tokenCountsKnown: number(breakdown.input?.total_tokens,tokens.input_tokens)!==null&&number(breakdown.output?.total_tokens,tokens.output_tokens)!==null,
     latency: number(raw.latency_ms), ttft: number(raw.ttft_ms),
   };
 }

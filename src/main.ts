@@ -16,6 +16,7 @@ Options:
 Environment:
   COLLECT=BOOL         Enable or disable collection
   NO_COLLECT=BOOL      Negated collection setting; overrides COLLECT
+  PRICING=BOOL         Download API prices (default: true); saved prices work offline
   DATA_DIR=PATH        Local data directory (default: ./data)
   HOST=ADDRESS        Listen address (default: 127.0.0.1)
   PORT=NUMBER         Listen port (default: 41053)

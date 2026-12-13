@@ -1,4 +1,6 @@
 import {$,make,full,compact,seconds,percent,cards,options,updateChart} from "./shared";
+export const dollars=(value:number|null|undefined)=>value==null?"Cost unavailable":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:6}).format(value);
+const costLabel=(value:number|null|undefined,available:boolean)=>value==null?(available?"Unpriced":"Cost unavailable"):dollars(value);
 export const series=[
   {key:"uncached",label:"Input (uncached)",color:"var(--chart-1)"},
   {key:"cached",label:"Cache read",color:"var(--chart-2)"},
@@ -11,30 +13,50 @@ export function timeBuckets(values:Record<string,any>,hourly:boolean){
   if(known.length){const time=(key:string)=>Date.parse(hourly?key:key+"T00:00:00Z");for(let cursor=time(known[0]),end=time(known.at(-1)!);cursor<=end;cursor+=hourly?3600000:86400000){const iso=new Date(cursor).toISOString(),key=hourly?iso.slice(0,13)+":00:00Z":iso.slice(0,10);if(!buckets.has(key))buckets.set(key,{total:0});}}
   return [...buckets].sort(([a],[b])=>a==="Unknown"?1:b==="Unknown"?-1:a.localeCompare(b));
 }
-function activity(id:string,legend:string,values:Record<string,any>,hourly:boolean){
+function activity(id:string,legend:string,values:Record<string,any>,hourly:boolean,available:boolean){
   const entries=timeBuckets(values,hourly),sum=(totals:any)=>series.reduce((sum,part)=>sum+(totals[part.key]??0),0),max=entries.reduce((max,[,totals])=>Math.max(max,totals.total,sum(totals)),1);
   $(legend).replaceChildren(...series.filter(part=>part.key!=="unclassified"||entries.some(([,totals])=>totals.unclassified)).map(part=>{const item=make("span",undefined,"legend-item"),swatch=make("span",undefined,"swatch");swatch.style.background=part.color;item.append(swatch,make("span",part.label));return item;}));
-  updateChart(id,JSON.stringify(entries),()=>{
+  updateChart(id,JSON.stringify([available,entries]),()=>{
   if(!entries.length)return [make("p","No requests match your filters.","no-results")];
   const bars=make("div",undefined,"activity-bars");
   for(const [key,totals]of entries){const column=make("div",undefined,"day"),track=make("div",undefined,"day-track"),bar=make("div",undefined,"day-bar"),stack=sum(totals);
-    const details=[key+(key==="Unknown"?"":" UTC"),"Total: "+full(totals.total),...series.map(part=>part.label+": "+full(totals[part.key]??0))].join("\n");
+    const details=["Estimated API token cost: "+costLabel(totals.costUsd,available),key+(key==="Unknown"?"":" UTC"),"Total: "+full(totals.total),...series.map(part=>part.label+": "+full(totals[part.key]??0))].join("\n");
     column.title=details;column.tabIndex=0;column.setAttribute("role","img");column.setAttribute("aria-label",details);column.dataset.focusKey=key;column.dataset.bucket=key;column.dataset.total=totals.total;bar.style.height=stack/max*100+"%";
     for(const part of series){const value=totals[part.key]??0;if(!value)continue;const segment=make("div",undefined,"stack-segment");segment.style.height=value/stack*100+"%";segment.style.background=part.color;segment.dataset.tokens=value;segment.dataset.series=part.key;bar.append(segment);}
     const label=key==="Unknown"?key:hourly?key.slice(5,10)+"\n"+key.slice(11,16):key;
     track.append(bar);column.append(make("span",compact(totals.total),"day-value"),track,make("span",label,"day-label"));bars.append(column);
   }return [bars];});
 }
+function costActivity(values:Record<string,any>,available:boolean){
+  const entries=timeBuckets(values,false),max=entries.reduce((max,[,totals])=>Math.max(max,totals.costUsd??0),0)||1;
+  updateChart("daily-cost",JSON.stringify([available,entries]),()=>{
+    if(!available)return [make("p","Cost unavailable. Waiting for pricing data.","no-results")];
+    if(!entries.length)return [make("p","No requests match your filters.","no-results")];
+    const bars=make("div",undefined,"activity-bars");
+    for(const [key,totals] of entries){
+      const value=totals.requests===undefined?0:totals.costUsd;
+      const column=make("div",undefined,"day"),track=make("div",undefined,"day-track"),bar=make("div",undefined,"day-bar");
+      const details=`${key} UTC\nEstimated API token cost: ${value==null?"Unpriced":dollars(value)}${totals.unpricedRequests?`\n${full(totals.unpricedRequests)} unpriced requests; total is partial`:""}`;
+      column.title=details;column.tabIndex=0;column.dataset.focusKey=key;column.setAttribute("role","img");column.setAttribute("aria-label",details);
+      bar.style.height=(value??0)/max*100+"%";bar.style.background="var(--chart-1)";
+      track.append(bar);column.append(make("span",value==null?"Unpriced":dollars(value)+(totals.unpricedRequests?"*":""),"day-value"),track,make("span",key,"day-label"));bars.append(column);
+    }
+    return [bars];
+  });
+}
 export function renderUsage(summary:any,requests:any,offset:number){
   options("model",summary.choices.models.map((value:string)=>({value,label:value})),"All models");options("provider",summary.choices.providers.map((value:string)=>({value,label:value})),"All providers");
-  const t=summary.totals;cards("usage-cards",[["Total requests",full(t.requests),`${full(t.failures)} failed · ${percent(t.requests?t.failures/t.requests:0)} failure rate`],["Total tokens",compact(t.total),full(t.total)+" tokens processed"],["Cache read rate",percent(t.input?t.cached/t.input:0),`${compact(t.cached)} of ${compact(t.input)} input tokens`],["Average latency",seconds(t.averageLatencyMs),"Measured request duration"]]);
+  const pricing=summary.pricing,available=pricing?.available===true;
+  const t=summary.totals;cards("usage-cards",[["Total requests",full(t.requests),`${full(t.failures)} failed · ${percent(t.requests?t.failures/t.requests:0)} failure rate`],["Total tokens",compact(t.total),full(t.total)+" tokens processed"],["Cache read rate",percent(t.input?t.cached/t.input:0),`${compact(t.cached)} of ${compact(t.input)} input tokens`],["Average latency",seconds(t.averageLatencyMs),"Measured request duration"],["Estimated API token cost"+(t.pricedRequests&&t.unpricedRequests?" (partial)":""),costLabel(t.costUsd,available),`${full(t.pricedRequests??0)} priced · ${full(t.unpricedRequests??t.requests)} unpriced requests`]]);
+  $("pricing-note").textContent=pricing?.available?`API token estimate in USD · LiteLLM prices observed ${pricing.observedAt?.slice(0,10)}${pricing.stale?" · Saved prices may be outdated":""}. ${t.assumedPriceRequests?full(t.assumedPriceRequests)+" requests use earliest saved prices because they predate pricing history or have no timestamp. ":""}Excludes tool fees and subscription charges.`:pricing?.enabled===false?"Cost unavailable. No saved prices; automatic pricing downloads are disabled.":"Cost unavailable. Pricing downloads automatically; usage reporting remains available.";
   const dates=Object.keys(summary.byDay).filter(day=>day!=="Unknown").sort();$("usage-range").textContent=dates.length?`${dates[0]} → ${dates.at(-1)} · UTC`:"No dated requests";
-  activity("daily","daily-legend",summary.byDay,false);activity("hourly","hourly-legend",summary.byHour,true);
+  activity("daily","daily-legend",summary.byDay,false,available);activity("hourly","hourly-legend",summary.byHour,true,available);
+  costActivity(summary.byDay,pricing?.available===true);
   $("models").replaceChildren();const models=Object.entries(summary.byModel).sort((a:any,b:any)=>b[1].total-a[1].total),max=models.reduce((max,[,t]:any)=>Math.max(max,t.total),1);
-  for(const [name,totals]of models as any){const row=make("div",undefined,"model-row"),label=make("div",undefined,"model-label"),track=make("div",undefined,"track"),bar=make("div",undefined,"bar");label.append(make("span",name),make("strong",full(totals.total)));bar.style.width=totals.total/max*100+"%";track.append(bar);row.append(label,track);$("models").append(row);}
+  for(const [name,totals]of models as any){const row=make("div",undefined,"model-row"),label=make("div",undefined,"model-label"),track=make("div",undefined,"track"),bar=make("div",undefined,"bar");label.append(make("span",name),make("strong",full(totals.total)+" tokens · "+(costLabel(totals.costUsd,available))+(totals.unpricedRequests&&totals.costUsd!=null?" (partial)":"")));bar.style.width=totals.total/max*100+"%";track.append(bar);row.append(label,track);$("models").append(row);}
   if(!models.length)$("models").append(make("p","No model usage to show.","no-results"));
   $("request-count").textContent=" / "+full(requests.total);$("requests").replaceChildren();
-  for(const row of requests.rows){const tr=make("tr"),model=make("td"),status=make("td");model.append(make("span",row.model,"model-cell"),make("span",row.provider,"provider-cell"));status.append(make("span",row.failed?"Failed":"Success",row.failed?"status failed":"status"));tr.append(make("td",row.timestamp?.replace("T"," ").slice(0,19)??"Unknown"),model,status);for(const value of [...["input","output","cached","cacheWrite","reasoning","total"].map(key=>full(row[key])),seconds(row.latency),seconds(row.ttft)])tr.append(make("td",value));$("requests").append(tr);}
-  if(!requests.rows.length){const tr=make("tr"),td=make("td","No requests match your filters.","no-results");td.colSpan=11;tr.append(td);$("requests").append(tr);}
+  for(const row of requests.rows){const tr=make("tr"),model=make("td"),status=make("td");model.append(make("span",row.model,"model-cell"),make("span",row.provider,"provider-cell"));status.append(make("span",row.failed?"Failed":"Success",row.failed?"status failed":"status"));tr.append(make("td",row.timestamp?.replace("T"," ").slice(0,19)??"Unknown"),model,status);for(const value of [...["input","output","cached","cacheWrite","reasoning","total"].map(key=>full(row[key])),seconds(row.latency),seconds(row.ttft)])tr.append(make("td",value));const cost=make("td",row.cost?.usd!=null?dollars(row.cost.usd):row.cost?.reason==="Cost unavailable"?"Cost unavailable":"Unpriced");cost.title=row.cost?.usd!=null?`API token estimate${row.cost.basis==="earliest"?" · Earliest saved prices assumed":""}`:row.cost?.reason??"Cost unavailable";tr.append(cost);$("requests").append(tr);}
+  if(!requests.rows.length){const tr=make("tr"),td=make("td","No requests match your filters.","no-results");td.colSpan=12;tr.append(td);$("requests").append(tr);}
   $("page").textContent=requests.total?`${full(offset+1)}–${full(offset+requests.rows.length)} of ${full(requests.total)} requests`:"0 requests";$("previous").disabled=offset===0;$("next").disabled=offset+requests.rows.length>=requests.total;
 }

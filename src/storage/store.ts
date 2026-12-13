@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { copyFile, mkdir, readFile, readdir, rename } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { extract, type Usage } from "../models/usage";
+import type { Pricing } from "../pricing/catalog";
 import { extractQuota, extractHeaderQuota, type QuotaPoint, type QuotaSnapshot } from "../models/quota";
 
 export type UsageFilter = { from?: string; to?: string; model?: string; provider?: string; status?: string; search?: string };
@@ -15,8 +16,10 @@ const iso = (value?: string) => value ? new Date(value).toISOString() : undefine
 export class Store {
   readonly db: Database;
   warnings: string[] = [];
+  pricing?: Pricing;
   constructor(readonly directory: string) {
     this.db = new Database(join(directory, "index.sqlite"), { create: true, strict: true });
+    this.db.function("estimate_cost", (data:string)=>JSON.stringify(this.estimate(JSON.parse(data))));
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
@@ -79,7 +82,7 @@ export class Store {
   async indexFile(kind: "usage" | "quota", name: string) {
     const raw = await readFile(join(this.directory, kind, name), "utf8");
     // Changing the normalized format transparently reindexes existing raw files.
-    const hash = digest("header-quota-v2\0"+raw);
+    const hash = digest((kind==="usage"?"pricing-v2\0":"header-quota-v2\0")+raw);
     const previous = this.db.query("SELECT digest FROM sources WHERE kind=? AND name=?").get(kind, name) as { digest: string } | null;
     if (previous?.digest === hash) return;
     let parsed:unknown;
@@ -133,17 +136,19 @@ export class Store {
   }
   summary(filter: UsageFilter = {}) {
     const { sql, params } = this.usageWhere(filter);
-    const sums = `COUNT(*) AS requests, COALESCE(SUM(failed),0) AS failures, ${tokenFields.map(key => `COALESCE(SUM(json_extract(data,'$.${key}')),0) AS ${key}`).join(",")}, AVG(json_extract(data,'$.latency')) AS averageLatencyMs, AVG(json_extract(data,'$.ttft')) AS averageTtftMs`;
-    const totals = this.db.query(`SELECT ${sums} FROM usage ${sql}`).get(...params);
-    const group = (expression: string) => Object.fromEntries((this.db.query(`SELECT ${expression} AS name,${sums} FROM usage ${sql} GROUP BY name ORDER BY name`).all(...params) as Record<string, any>[]).map(({ name, ...values }) => [name, values]));
+    const sums = `COUNT(*) AS requests, COALESCE(SUM(failed),0) AS failures, ${tokenFields.map(key => `COALESCE(SUM(json_extract(data,'$.${key}')),0) AS ${key}`).join(",")}, AVG(json_extract(data,'$.latency')) AS averageLatencyMs, AVG(json_extract(data,'$.ttft')) AS averageTtftMs, SUM(json_extract(cost,'$.usd')) AS costUsd, COUNT(json_extract(cost,'$.usd')) AS pricedRequests, COUNT(*)-COUNT(json_extract(cost,'$.usd')) AS unpricedRequests, COALESCE(SUM(CASE WHEN json_extract(cost,'$.usd') IS NOT NULL AND json_extract(cost,'$.basis')='earliest' THEN 1 ELSE 0 END),0) AS assumedPriceRequests`;
+    const source=`WITH priced AS MATERIALIZED (SELECT *,estimate_cost(data) AS cost FROM usage ${sql})`;
+    const totals = this.db.query(`${source} SELECT ${sums} FROM priced`).get(...params);
+    const group = (expression: string) => Object.fromEntries((this.db.query(`${source} SELECT ${expression} AS name,${sums} FROM priced GROUP BY name ORDER BY name`).all(...params) as Record<string, any>[]).map(({ name, ...values }) => [name, values]));
     return { totals, byDay: group("COALESCE(substr(timestamp,1,10),'Unknown')"), byHour: group("CASE WHEN timestamp IS NULL THEN 'Unknown' ELSE substr(timestamp,1,13)||':00:00Z' END"), byModel: group("model"), byProvider: group("provider") };
   }
   requests(filter: UsageFilter = {}, limit = 50, offset = 0) {
     const { sql, params } = this.usageWhere(filter);
     const count = this.db.query(`SELECT COUNT(*) AS count FROM usage ${sql}`).get(...params) as { count: number };
     const rows = this.db.query(`SELECT id,data FROM usage ${sql} ORDER BY timestamp DESC,id DESC LIMIT ? OFFSET ?`).all(...params, limit, offset) as { id: number; data: string }[];
-    return { total: count.count, rows: rows.map(row => ({ id: row.id, ...JSON.parse(row.data) })) };
+    return { total: count.count, rows: rows.map(row => {const data=JSON.parse(row.data);return { id: row.id, ...data, cost:this.estimate(data) };}) };
   }
+  private estimate(usage:Usage){return this.pricing?.estimate(usage)??{usd:null,snapshot:null,basis:null,reason:"Cost unavailable"};}
   usageChoices() {
     const values = (column: string) => (this.db.query(`SELECT DISTINCT ${column} AS value FROM usage ORDER BY ${column}`).all() as { value: string }[]).map(row => row.value);
     return { models: values("model"), providers: values("provider") };

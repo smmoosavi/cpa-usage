@@ -125,3 +125,7 @@ a { color: var(--primary); text-decoration: none; }
 .legend span::before { content: ''; width: 20px; height: 3px; display: inline-block; vertical-align: middle; margin-right: 7px; background: var(--chart-1); }
 .legend span:last-child::before { background: var(--destructive); }
 @media (max-width:640px) { .collector-status{grid-template-columns:1fr}.brand{flex-wrap:wrap}.tabs{margin-left:0}.topbar{align-items:flex-start} }
+
+.usage-stats { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.pricing-note { margin-top: 12px; font-size: 12px; }
+.cost-panel { grid-column: 1 / -1; }
