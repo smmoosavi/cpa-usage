@@ -4,6 +4,16 @@ Put the built `cpa-usage` file, `.env`, and `compose.yaml` in one directory.
 Create the data directory with `mkdir -p data`. No Dockerfile or dependency
 installation is needed.
 
+Generate the minimal host-network Compose file with:
+
+```sh
+./cpa-usage compose init
+```
+
+It writes `compose.yaml` beside the app and prints the command to add `HOST_UID`
+and `HOST_GID` to `.env`. Existing files are left unchanged. It only creates the
+file; run Compose yourself after configuring CPA and `.env` and creating `data/`.
+
 ## CPA prerequisites (v8)
 
 Merge these settings into CPA's configuration and restart CPA:
@@ -29,7 +39,7 @@ is unavailable.
 For CPA published as `127.0.0.1:8317->8317`, use host networking. The Bun container
 can then reach the host's localhost port directly.
 
-Save `compose.yaml`:
+Alternatively, save `compose.yaml` manually:
 
 ```yaml
 services:

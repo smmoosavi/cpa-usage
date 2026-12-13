@@ -153,6 +153,35 @@ test("built app honors collection environment flags and CLI overrides without po
   }finally{if(child){child.kill();await child.exited;}upstream.stop(true);await rm(root,{recursive:true,force:true});}
 },15000);
 
+test("compose init creates a portable template beside the app and preserves existing files",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"cpa-compose-"));
+  try{
+    const directory=join(root,"app space"),artifact=await buildArtifact(join(directory,"cpa-usage"));
+    await Bun.write(join(directory,".env"),"PORT=invalid\n");
+    const run=async(args:string[])=>{
+      const child=Bun.spawn([process.execPath,artifact,"compose",...args],{cwd:root,env:{PATH:process.env.PATH??""},stdout:"pipe",stderr:"pipe"});
+      const [stdout,stderr,code]=await Promise.all([new Response(child.stdout).text(),new Response(child.stderr).text(),child.exited]);
+      return {stdout,stderr,code};
+    };
+    for(const args of [[],["bad"],["init","--bad"]]){
+      const result=await run(args);expect(result.code).toBe(2);expect(result.stderr).toContain("Usage: cpa-usage compose init");
+    }
+    expect(await Bun.file(join(directory,"compose.yaml")).exists()).toBe(false);
+    expect((await run(["--help"])).stdout).toContain("HOST_UID");
+    const result=await run(["init"]);
+    expect(result.code).toBe(0);expect(result.stderr).toBe("");
+    expect(result.stdout).toContain('"$(id -u)" "$(id -g)" >> .env');
+    const path=join(directory,"compose.yaml"),content=await Bun.file(path).text();
+    const service=(Bun.YAML.parse(content) as any).services["cpa-usage"];
+    expect(service).toMatchObject({image:"oven/bun:1.4.4",user:"${HOST_UID:?Set HOST_UID in .env}:${HOST_GID:?Set HOST_GID in .env}",working_dir:"/app",command:["bun","/app/cpa-usage"],network_mode:"host",restart:"unless-stopped",stop_grace_period:"45s",volumes:["./cpa-usage:/app/cpa-usage:ro","./.env:/app/.env:ro","./data:/app/data"]});
+    const repeated=await run(["init"]);expect(repeated.code).toBe(1);expect(repeated.stderr).toContain("File left unchanged");
+    expect(await Bun.file(path).text()).toBe(content);
+    expect(await Bun.file(join(directory,".env")).text()).toBe("PORT=invalid\n");
+    expect((await readdir(directory)).sort()).toEqual([".env","compose.yaml","cpa-usage"]);
+    expect((await readdir(root)).sort()).toEqual(["app space"]);
+  }finally{await rm(root,{recursive:true,force:true});}
+},15000);
+
 test("CLI help and invalid arguments print usage without source excerpts or stack traces",async()=>{
   const root=await mkdtemp(join(tmpdir(),"cpa-cli-help-"));
   try{

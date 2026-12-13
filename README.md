@@ -69,6 +69,7 @@ Download it and run `bun ./cpa-usage` (or `chmod +x cpa-usage` to run it directl
 
 ## Docker Compose (Bun)
 
+Run `./cpa-usage compose init` to create a minimal `compose.yaml` beside the app.
 See [Docker deployment](docs/docker.md) for bind mounts and connecting to CPA in
 another container.
 
