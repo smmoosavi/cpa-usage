@@ -67,6 +67,11 @@ CI tests and builds pull requests and pushes to `main`. Pushing a tag without `/
 file and generated release notes.
 Download it and run `bun ./cpa-usage` (or `chmod +x cpa-usage` to run it directly).
 
+## Docker Compose (Bun)
+
+See [Docker deployment](docs/docker.md) for bind mounts and connecting to CPA in
+another container.
+
 ## systemd
 
 On Linux with systemd, install from the built app in its final location:
