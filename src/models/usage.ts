@@ -1,6 +1,7 @@
 type RecordData = Record<string, any>;
 export type Usage = {
   authIndex?: string | null;
+  sessionId?: string | null; parentSessionId?: string | null;
   timestamp: string | null; model: string; provider: string; failed: boolean;
   input: number; output: number; total: number; cached: number; cacheWrite: number;
   uncached: number; unclassified: number;
@@ -13,6 +14,7 @@ const number = (...values: unknown[]): number | null => {
   return null;
 };
 const label = (value: unknown) => typeof value === "string" && value ? value : "Unknown";
+const sessionKey = (value: unknown) => typeof value === "string" && value.trim() ? Bun.SHA256.hash(value.trim(), "hex").slice(0, 24) : null;
 
 export function extract(raw: RecordData): Usage {
   const tokens = raw.tokens ?? {};
@@ -25,6 +27,7 @@ export function extract(raw: RecordData): Usage {
   const time = typeof raw.timestamp === "string" ? Date.parse(raw.timestamp) : NaN;
   return {
     authIndex: typeof (raw.auth_index ?? raw.authIndex) === "string" && (raw.auth_index ?? raw.authIndex).trim() ? (raw.auth_index ?? raw.authIndex).trim() : null,
+    sessionId: sessionKey(raw.session_id), parentSessionId: sessionKey(raw.parent_session_id),
     timestamp: Number.isFinite(time) ? new Date(time).toISOString() : null,
     model: label(raw.model), provider: label(raw.provider), failed: raw.failed === true,
     input, output, total, cached, cacheWrite,

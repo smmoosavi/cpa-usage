@@ -142,7 +142,7 @@ test("built app honors collection environment flags and CLI overrides without po
       await Bun.write(join(directory,"data","usage","history.json"),'[{"model":"local","tokens":{"total_tokens":11}}]');
       child=Bun.spawn([process.execPath,join(directory,"cpa-usage"),...entry.args],{cwd:directory,env:{PATH:process.env.PATH??""},stdout:"ignore",stderr:"pipe"});
       const deadline=Date.now()+5000;let status:any;
-      while(Date.now()<deadline){try{status=await(await fetch(`http://127.0.0.1:${port}/api/status`)).json();if(!entry.enabled||usage&&quota)break;}catch{}await Bun.sleep(10);}
+      while(Date.now()<deadline){try{status=await(await fetch(`http://127.0.0.1:${port}/api/status`)).json();if(status.history.lastSuccess&&(!entry.enabled||usage&&quota))break;}catch{}await Bun.sleep(10);}
       expect(status?.collectionEnabled).toBe(entry.enabled);
       expect((await(await fetch(`http://127.0.0.1:${port}/api/usage/summary`)).json()).totals.total).toBe(11);
       await Bun.sleep(40);

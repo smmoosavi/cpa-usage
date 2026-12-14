@@ -12,6 +12,11 @@ export function createHandler(store:Store,collectors:Collectors,assets:Assets={}
       for(const value of Object.values(bounds))if(value&&!Number.isFinite(Date.parse(value)))return json({error:"Invalid timestamp bound"},400);
       if(bounds.from&&bounds.to&&Date.parse(bounds.from)>=Date.parse(bounds.to))return json({error:"from must be earlier than to"},400);
       if(path==="/api/status")return json({startedAt,now:new Date().toISOString(),...collectors.status(),history:historyStatus(),pricing:store.pricing?.status()??{available:false}});
+      if(path==="/api/usage/sessions") {
+        const day=params.get("date")??undefined;
+        if(day!==undefined&&(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day))return json({error:"Invalid UTC date"},400);
+        return json(store.sessions(day));
+      }
       if(path==="/api/usage/summary"||path==="/api/usage/requests") {
         const filter={...bounds,account:params.get("account")||undefined,model:params.get("model")||undefined,provider:params.get("provider")||undefined,status:params.get("status")||undefined,search:params.get("search")||undefined};
         if(filter.status&&!['ok','failed'].includes(filter.status))return json({error:"Invalid status"},400);

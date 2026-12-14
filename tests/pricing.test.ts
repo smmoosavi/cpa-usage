@@ -101,7 +101,7 @@ test("filtered APIs aggregate priced and unpriced requests without exposing raw 
   try{
     // Save raw records, not normalized rows.
     await store.save("usage",JSON.stringify([
-      {timestamp:"2026-12-11T00:00:00Z",model:"example",provider:"codex",tokens:{input_tokens:1000,output_tokens:100,cached_tokens:800,cache_creation_tokens:50},api_key:"SECRET"},
+      {session_id:"sample",timestamp:"2026-12-11T00:00:00Z",model:"example",provider:"codex",tokens:{input_tokens:1000,output_tokens:100,cached_tokens:800,cache_creation_tokens:50},api_key:"SECRET"},
       {timestamp:"2026-12-12T00:00:00Z",model:"missing",provider:"codex",tokens:{input_tokens:1,output_tokens:1}},
     ]));
     const handler=createHandler(store,collectors);const get=(path:string)=>handler(new Request("http://localhost"+path));
@@ -109,6 +109,7 @@ test("filtered APIs aggregate priced and unpriced requests without exposing raw 
     store.pricing=new Pricing("unused");store.pricing.snapshots=[snapshot()];
     const summary=await get("/api/usage/summary").json();expect(summary.totals).toMatchObject({pricedRequests:1,unpricedRequests:1});expect(summary.totals.costUsd).toBeCloseTo(0.001505,10);
     expect(summary.byDay["2026-12-12"].costUsd).toBeNull();
+    expect((await get("/api/usage/sessions?date=2026-12-11").json()).events[0].costUsd).toBeCloseTo(summary.totals.costUsd,10);
     expect((await get("/api/usage/summary?model=example").json()).totals).toMatchObject({pricedRequests:1,unpricedRequests:0});
     expect((await get("/api/usage/summary?model=nothing").json()).totals).toMatchObject({requests:0,costUsd:null});
     const response=await get("/api/usage/requests?model=example").text();expect(response).not.toContain("SECRET");expect(JSON.parse(response).rows[0].cost.usd).toBeCloseTo(0.001505,10);

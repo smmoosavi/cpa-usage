@@ -117,6 +117,11 @@ It uses the latest prices saved at the time of each request. Earlier requests us
 Estimates are in USD and exclude subscriptions and tool fees.
 Requests with missing rates or token counts appear as **Unpriced** and are excluded from totals.
 
+### Sessions
+
+Open **Sessions** to see the latest UTC day with recorded usage. Select an hour to zoom into its requests or a row to inspect models, failures, and parent sessions.
+Each bar counts distinct sessions with requests in that hour. Spans include idle gaps and cover only the selected period. Records without timestamps cannot be placed on the timeline. Requests without session IDs are counted separately.
+
 ### Account value
 
 The dashboard matches request costs to quota changes for each account.

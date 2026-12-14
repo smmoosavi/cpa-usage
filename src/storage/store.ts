@@ -82,7 +82,7 @@ export class Store {
   async indexFile(kind: "usage" | "quota", name: string) {
     const raw = await readFile(join(this.directory, kind, name), "utf8");
     // Changing the normalized format transparently reindexes existing raw files.
-    const hash = digest((kind==="usage"?"account-v3\0":"header-quota-v2\0")+raw);
+    const hash = digest((kind==="usage"?"sessions-v4\0":"header-quota-v2\0")+raw);
     const previous = this.db.query("SELECT digest FROM sources WHERE kind=? AND name=?").get(kind, name) as { digest: string } | null;
     if (previous?.digest === hash) return;
     let parsed:unknown;
@@ -150,6 +150,21 @@ export class Store {
     return { total: count.count, rows: rows.map(row => {const data=JSON.parse(row.data);return { id: row.id, ...data, cost:this.estimate(data) };}) };
   }
   private estimate(usage:Usage){return this.pricing?.estimate(usage)??{usd:null,snapshot:null,basis:null,reason:"Cost unavailable"};}
+  sessions(day?: string) {
+    const latest = this.db.query("SELECT MAX(timestamp) AS time FROM usage").get() as { time: string | null };
+    const date = day ?? (latest.time ?? new Date().toISOString()).slice(0,10);
+    const start = new Date(date+"T00:00:00Z");
+    const end = new Date(start.getTime()+86400000);
+    const rows = this.db.query(`SELECT data FROM usage WHERE timestamp>=? AND timestamp<? ORDER BY timestamp,id`)
+      .all(start.toISOString(),end.toISOString()) as {data:string}[];
+    const events = rows.flatMap(({data})=>{
+      const usage:Usage=JSON.parse(data);
+      const {timestamp,sessionId:id,parentSessionId,failed,model,total:tokens}=usage;
+      if(!id||!timestamp)return [];
+      return [{time:Date.parse(timestamp),id,parent:parentSessionId??null,failed,model,tokens,costUsd:this.estimate(usage).usd}];
+    });
+    return { date, events, missing:rows.length-events.length };
+  }
   usageChoices() {
     const values = (column: string) => (this.db.query(`SELECT DISTINCT ${column} AS value FROM usage ORDER BY ${column}`).all() as { value: string }[]).map(row => row.value);
     return { models: values("model"), providers: values("provider") };

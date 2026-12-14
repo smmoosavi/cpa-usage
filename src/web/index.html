@@ -1,9 +1,29 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>CPA usage</title><link rel="stylesheet" href="/app.css"></head>
 <body><main class="app">
-<header class="topbar"><div class="brand"><div class="brand-mark" aria-hidden="true">↗</div><div class="brand-name">CPA<span>/ Usage analytics</span></div><nav class="tabs" aria-label="Reports"><a href="/usage" id="usage-tab">Usage</a><a href="/quota" id="quota-tab">Quota</a><a href="/value" id="value-tab">Account value</a></nav></div><div class="actions"><span class="section-note" id="updated" aria-live="polite">Connecting…</span><button id="refresh">Refresh</button><button id="theme">Dark mode</button></div></header>
+<header class="topbar"><div class="brand"><div class="brand-mark" aria-hidden="true">↗</div><div class="brand-name">CPA<span>/ Usage analytics</span></div><nav class="tabs" aria-label="Reports"><a href="/usage" id="usage-tab">Usage</a><a href="/quota" id="quota-tab">Quota</a><a href="/value" id="value-tab">Account value</a><a href="/sessions" id="sessions-tab">Sessions</a></nav></div><div class="actions"><span class="section-note" id="updated" aria-live="polite">Connecting…</span><button id="refresh">Refresh</button><button id="theme">Dark mode</button></div></header>
 <div class="notice" id="message" role="status" hidden></div>
 <div class="collector-status" id="collector-status"></div>
+<section id="sessions-view" hidden>
+<div class="intro"><div><div class="eyebrow">Sessions · UTC</div><h1>Session activity</h1><p class="muted" id="s-coverage"></p></div>
+<div class="actions session-date"><button id="s-prev" aria-label="Previous day">←</button><input id="s-date" aria-label="UTC day" type="date"><button id="s-next" aria-label="Next day">→</button><button id="s-latest">Latest</button></div></div>
+<section class="panel session-overview">
+<div class="section-head"><h2>Sessions per hour</h2><span class="section-note">Select an hour to zoom in</span></div>
+<div id="s-hours"></div>
+</section>
+<div class="section-head session-tools"><div><h2 id="s-title"></h2><p class="muted" id="s-summary"></p></div>
+<div class="actions"><button id="s-all" hidden>Full day</button><select id="s-sort" aria-label="Sort sessions"><option value="latest">Latest activity</option><option value="start">First activity</option><option value="count">Most requests</option><option value="tokens">Most tokens</option><option value="span">Longest span</option></select></div></div>
+<section class="panel compact-panel" id="s-compact-panel">
+<div class="section-head"><div><h2>Compact session timeline</h2><p class="section-note" id="s-packed-count"></p></div><div class="session-key"><span>Request</span><span>Child session</span><span>Failure</span></div></div>
+<div class="session-scroll"><div id="s-packed"></div></div>
+<p class="section-note">Sessions share a row when their spans fit without overlap. Select a session to see its details below.</p>
+</section>
+<section class="panel">
+<div class="section-head"><h2>Session timeline</h2><div class="session-key"><span>Request</span><span>Child session</span><span>Failure</span></div></div>
+<div class="session-scroll" id="s-lanes"></div>
+</section>
+<p class="muted session-caption">Select a row for details. * Partial API token cost covers priced requests only. Span measures the time between the first and last request in view, including gaps. Each hour counts a session once if it had any requests. Session labels are shortened hashes.</p>
+</section>
 <section id="usage-view">
 <div class="intro"><div><div class="eyebrow">Usage overview</div><h1>A clearer view of your usage.</h1><p class="muted">Token consumption by day, hour, and model.</p></div><span class="range" id="usage-range"></span></div>
 <div class="stats usage-stats" id="usage-cards"></div><p class="muted pricing-note" id="pricing-note" role="status"></p>

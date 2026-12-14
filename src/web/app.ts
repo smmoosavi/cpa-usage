@@ -1,10 +1,11 @@
+import {renderSessions,bindSessions,sessionQuery} from "./sessions";
 import {$,make} from "./shared";
 import {renderUsage} from "./usage";
 import {renderQuota} from "./quota";
 import {renderValue} from "./value";
 
 let offset=0,revision=0,refreshing=false,controller:AbortController|null=null;
-const view=()=>location.pathname==="/value"?"value":location.pathname==="/quota"?"quota":"usage";
+const view=()=>location.pathname==="/sessions"?"sessions":location.pathname==="/value"?"value":location.pathname==="/quota"?"quota":"usage";
 const time=(value:string|null)=>value?new Date(value).toLocaleString():"Not yet";
 function health(label:string,state:any){
   const enabled=state.enabled!==false;
@@ -39,6 +40,10 @@ async function refresh(){
       if(current!==revision)return;
       if(offset>0&&offset>=rows.total){offset=Math.max(0,Math.floor((rows.total-1)/50)*50);void refresh();return;}
       renderUsage(summary,rows,offset);renderStatus(status);
+    }else if(view()==="sessions"){
+      const [data,status]=await Promise.all([json("/api/usage/sessions"+sessionQuery(),signal),json("/api/status",signal)]);
+      if(current!==revision)return;
+      renderSessions(data);renderStatus(status);
     }else if(view()==="value"){
       const filter=new URLSearchParams({scope:"main"});
       if($("v-account").value)filter.set("account",$("v-account").value);
@@ -72,9 +77,10 @@ async function refresh(){
   }catch(error){if(current!==revision||signal.aborted)return;$("message").hidden=false;$("message").textContent=(error instanceof Error?error.message:"Refresh failed")+". Retrying automatically; previous data remains visible.";$("updated").textContent="Unable to refresh";}
   finally{if(current===revision)refreshing=false;}
 }
-function show(){for(const name of ["usage","quota","value"]){$(name+"-view").hidden=name!==view();if(name===view())$(name+"-tab").setAttribute("aria-current","page");else $(name+"-tab").removeAttribute("aria-current");}void refresh();}
-for(const name of ["usage","quota","value"])$(name+"-tab").onclick=(event:MouseEvent)=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();history.pushState(null,"","/"+name);show();};
+function show(){for(const name of ["usage","quota","value","sessions"]){$(name+"-view").hidden=name!==view();if(name===view())$(name+"-tab").setAttribute("aria-current","page");else $(name+"-tab").removeAttribute("aria-current");}void refresh();}
+for(const name of ["usage","quota","value","sessions"])$(name+"-tab").onclick=(event:MouseEvent)=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();history.pushState(null,"","/"+name);show();};
 window.addEventListener("popstate",show);
+bindSessions(refresh);
 for(const id of ["model","provider","status","from","through"])$(id).onchange=()=>{offset=0;void refresh();};
 for(const id of ["q-account","q-kind","q-scope","q-from","q-through"])$(id).onchange=()=>void refresh();
 for(const id of ["v-account","v-kind","v-from","v-through"])$(id).onchange=()=>void refresh();

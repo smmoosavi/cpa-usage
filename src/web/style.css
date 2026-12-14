@@ -131,3 +131,55 @@ a { color: var(--primary); text-decoration: none; }
 .cost-panel { grid-column: 1 / -1; }
 .value-chart-note { padding: 0 20px 16px; font-size: 11px; }
 #value-charts g:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+
+.topbar, .brand, .tabs, .session-date { flex-wrap: wrap; }
+.session-date, .session-tools { font-size: 12px; }
+.session-overview { overflow-x: auto; }
+#s-hours { display: grid; grid-template-columns: repeat(24,1fr); min-width: 660px; padding: 0 16px 14px; }
+#s-hours button { display: flex; flex-direction: column; justify-content: end; align-items: center; gap: 6px; padding: 6px 0; border: 0; font: 11px var(--font-mono); color: var(--muted); }
+#s-hours strong { color: var(--foreground); }
+.session-bar { width: 70%; max-width: 38px; background: var(--chart-1); border-radius: 5px 5px 1px 1px; }
+.session-bar.zero { background: var(--border); }
+#s-hours button:hover, #s-hours button[aria-pressed=true] { background: var(--accent); color: var(--primary); }
+#s-hours button[aria-pressed=true] .session-bar { background: var(--chart-2); }
+.session-tools { padding: 24px 0 14px; }
+.session-key, .session-detail { display: flex; flex-wrap: wrap; gap: 14px; color: var(--muted); font-size: 12px; }
+.session-key span::before { content: ''; display: inline-block; vertical-align: middle; margin-right: 6px; width: 4px; height: 13px; border-radius: 2px; background: var(--chart-1); }
+.session-key span:nth-child(2)::before { background: var(--chart-2); }
+.session-key span:last-child::before { background: var(--destructive); }
+.session-scroll { overflow: auto; max-height: 65vh; }
+.session-row { --ink: var(--chart-1); display: grid; width: 100%; min-width: 882px; grid-template-columns: 152px 1fr 72px 72px 100px 74px; gap: 12px; align-items: center; text-align: right; padding: 0 20px; border: 0; border-top: 1px solid var(--border); border-radius: 0; font: 12px var(--font-mono); }
+.session-row.child { --ink: var(--chart-2); }
+.session-row:hover, .session-row[aria-expanded=true] { background: var(--secondary); border-color: var(--border); }
+.session-row:focus-visible { outline-offset: -3px; }
+.session-name, .session-axis span:first-child { text-align: left; }
+.session-name small { display: block; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
+.session-axis { position: sticky; top: 0; background: var(--secondary); z-index: 3; color: var(--muted); font: 11px var(--font-sans); padding-block: 9px; }
+.session-axis > span:nth-child(2) { display: grid; grid-template-columns: repeat(6,1fr); text-align: left; }
+.session-track { height: 52px; position: relative; background: linear-gradient(90deg,var(--border) 1px, transparent 1px) 0 0 / calc(100% / 6) 100%; }
+.session-mark, .session-span { position: absolute; background: var(--ink); border-radius: 3px; top: 16px; height: 20px; width: 3px; }
+.session-span { opacity: .14; }
+.session-mark.failed { background: var(--destructive); z-index: 1; height: 28px; top: 12px; }
+.session-detail { padding: 14px 20px; background: var(--accent); overflow-wrap: anywhere; position: sticky; left: 0; }
+.session-detail strong { color: var(--foreground); }
+.session-caption { margin: 14px 0; font-size: 12px; }
+@media (max-width:640px) {
+  .tabs { gap: 2px; font-size: 12px; }
+  .tabs a { padding: 7px; }
+  .session-date { margin-left: 0; }
+  .session-row { min-width: 788px; padding: 0 10px; grid-template-columns: 110px 1fr 65px 58px 100px 66px; gap: 8px; }
+  .session-name { position: sticky; left: 0; background: inherit; z-index: 2; padding-block: 10px; }
+}
+
+.compact-panel { margin-bottom: 18px; }
+.compact-panel > .section-note { padding: 12px 20px; }
+.compact-panel .session-scroll { max-height: 40vh; padding: 0 20px; }
+#s-packed { min-width: 540px; }
+.packed-axis { display: grid; grid-template-columns: repeat(6,1fr); margin-inline: -8px; padding-inline: 8px; }
+.packed-track { height: 24px; border-bottom: 1px solid var(--border); }
+.packed-session { --ink: var(--chart-1); position: absolute; overflow: visible; appearance: none; top: 5px; height: 14px; padding: 0; border: 0; border-radius: 2px; background: color-mix(in srgb,var(--ink) 18%,transparent); }
+.packed-session.child { --ink: var(--chart-2); }
+.packed-session::after { content: ""; position: absolute; inset: -4px -5px -4px -2px; }
+.packed-session .session-mark { top: 0; height: 14px; border-radius: 1px; }
+.packed-session .session-mark.failed { top: -2px; height: 18px; }
+.packed-session:hover::after, .packed-session:focus-visible::after { outline: 1px solid var(--ink); border-radius: 4px; background: color-mix(in srgb,var(--ink) 12%,transparent); }

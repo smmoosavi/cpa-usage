@@ -1,0 +1,194 @@
+import type { Store } from "../storage/store";
+import { dollars } from "./usage";
+import { $, compact, full, instant, make, updateChart } from "./shared";
+
+type Day = ReturnType<Store["sessions"]>;
+type Event = Day["events"][number];
+const hour = 3600000;
+const quantity = (n:number, noun:string) => full(n)+" "+noun+(n===1?"":"s");
+const pad = (n:number) => String(n).padStart(2,"0");
+const clock = (time:number) => instant(time).slice(11);
+const label = (id:string) => "#"+id.slice(0,8);
+
+export function groupSessions(events:Event[]) {
+  // The API returns requests in timestamp order.
+  const groups = new Map<string,Event[]>();
+  for (const event of events) {
+    if (!groups.has(event.id)) groups.set(event.id,[]);
+    groups.get(event.id)!.push(event);
+  }
+  return Array.from(groups,([id,requests])=>{
+    const start=requests[0].time, latest=requests.at(-1)!.time;
+    const parents=[...new Set(requests.flatMap(r=>r.parent && r.parent!==id ? [r.parent] : []))];
+    const priced=requests.filter(r=>r.costUsd!=null);
+    return {id,requests,start,latest,parents,span:latest-start,count:requests.length,
+      costUsd:priced.length?priced.reduce((sum,r)=>sum+r.costUsd!,0):null,unpriced:requests.length-priced.length,
+      tokens:requests.reduce((sum,r)=>sum+r.tokens,0), failures:requests.filter(r=>r.failed).length,
+      models:[...new Set(requests.map(r=>r.model))]};
+  });
+}
+type Session = ReturnType<typeof groupSessions>[number];
+
+// Sessions arrive in first-request order. Reserve space for the last mark
+// and a small gap so even single-request sessions remain distinguishable.
+export function packSessions(sessions:Session[],gap:number) {
+  const rows:Session[][]=[];
+  for(const session of sessions) {
+    const row=rows.find(items=>items.at(-1)!.latest+gap<=session.start);
+    if(row)row.push(session);
+    else rows.push([session]);
+  }
+  return rows;
+}
+
+function duration(ms:number) {
+  if(ms<1000) return ms+"ms";
+  const seconds=Math.floor(ms/1000);
+  if(seconds<60) return seconds+"s";
+  if(seconds<3600) return Math.floor(seconds/60)+"m "+seconds%60+"s";
+  return Math.floor(seconds/3600)+"h "+Math.floor(seconds/60)%60+"m";
+}
+
+let selected:number|null=null, expanded:string|null=null, date:string|undefined, data:Day|undefined;
+export const sessionQuery=()=>date?"?date="+date:"";
+export function bindSessions(refresh:()=>void) {
+  if(typeof ResizeObserver!=="undefined"){
+    let pixels=0;
+    new ResizeObserver(([entry])=>{
+      const next=entry.contentRect.width;
+      if(next && next!==pixels){pixels=next;draw();}
+    }).observe($("s-packed"));
+  }
+  function choose(day?:string) {
+    date=day; selected=null; expanded=null;
+    if(day) $("s-date").value=day;
+    refresh();
+  }
+  $("s-date").onchange=()=>choose($("s-date").value||undefined);
+  for(const [id,delta] of [["s-prev",-1],["s-next",1]] as const) {
+    $(id).onclick=()=>{
+      const current=$("s-date").valueAsNumber;
+      if(Number.isFinite(current)) choose(new Date(current+delta*24*hour).toISOString().slice(0,10));
+    };
+  }
+  $("s-latest").onclick=()=>choose();
+  $("s-sort").onchange=()=>draw();
+  $("s-all").onclick=()=>zoom(null);
+}
+function zoom(index:number|null) {
+  selected=index; expanded=null; draw();
+  $("s-lanes").scrollTop=0;
+}
+export function renderSessions(day:Day) {
+  if(day.date!==data?.date) {selected=null;expanded=null;}
+  data=day;
+  if($("s-date").value!==day.date) $("s-date").value=day.date;
+  draw();
+}
+
+function draw() {
+  if(!data)return;
+  const {events,date,missing}=data, midnight=Date.parse(date);
+  const buckets=Array.from({length:24},()=>new Set<string>());
+  for(const e of events)buckets[Math.floor((e.time-midnight)/hour)].add(e.id);
+  const counts=buckets.map(b=>b.size), peak=Math.max(1,...counts);
+  $("s-coverage").textContent=quantity(new Set(events.map(e=>e.id)).size,"session")+" · "+quantity(events.length,"request")+
+    (missing?" · "+full(missing)+" excluded without a session ID":"");
+  updateChart("s-hours",JSON.stringify([counts,selected]),()=>counts.map((count,i)=>{
+    const button=make("button"), bar=make("span",undefined,"session-bar");
+    button.dataset.focusKey=String(i);
+    button.title=pad(i)+":00 UTC · "+quantity(count,"session");
+    button.setAttribute("aria-label",button.title);
+    button.setAttribute("aria-pressed",String(i===selected));
+    button.onclick=()=>zoom(selected===i?null:i);
+    bar.style.height=count?"max(3px, "+count/peak*96+"px)":"2px";
+    if(!count)bar.classList.add("zero");
+    button.append(make("strong",count?compact(count):""),bar,make("span",pad(i)));
+    return button;
+  }));
+  const start=midnight+(selected??0)*hour, width=selected===null?24*hour:hour;
+  const visible=events.filter(e=>e.time>=start&&e.time<start+width);
+  const sessions=groupSessions(visible);
+  $("s-compact-panel").hidden=!sessions.length;
+  const pixels=$("s-packed").clientWidth||540;
+  updateChart("s-packed",JSON.stringify([start,width,pixels,visible]),()=>{
+    const rows=packSessions(sessions,8*width/pixels);
+    $("s-packed-count").textContent=quantity(sessions.length,"session")+" in "+quantity(rows.length,"row");
+    const axis=timeTicks(start,width);
+    axis.className="session-axis packed-axis";
+    return [axis,...rows.map(items=>{
+      const track=make("div",undefined,"session-track packed-track");
+      for(const s of items)track.append(packedSession(s,start,width));
+      return track;
+    })];
+  });
+  const sort=$("s-sort").value as "start"|"latest"|"count"|"tokens"|"span";
+  sessions.sort((a,b)=>sort==="start"?a.start-b.start:b[sort]-a[sort]||b.latest-a.latest);
+  $("s-all").hidden=selected===null;
+  $("s-title").textContent=selected===null?"Full day · UTC":pad(selected)+":00 – "+pad(selected+1)+":00 UTC";
+  $("s-summary").textContent=quantity(sessions.length,"session")+" · "+quantity(visible.length,"request")+" · "+
+    compact(sessions.reduce((sum,s)=>sum+s.tokens,0))+" tokens · "+quantity(visible.filter(r=>r.failed).length,"failure");
+  updateChart("s-lanes",JSON.stringify([start,width,sort,expanded,visible]),()=>{
+    if(!sessions.length)return [make("p","No session activity in this "+(selected===null?"day.":"hour."),"no-results")];
+    const axis=make("div",undefined,"session-row session-axis");
+    axis.append(make("span","Session / model"),timeTicks(start,width),make("span","Requests"),make("span","Tokens"),make("span","Est. cost · USD"),make("span","Span"));
+    return [axis,...sessions.flatMap(s=>lane(s,start,width))];
+  });
+}
+
+function timeTicks(start:number,width:number) {
+  const ticks=make("span");
+  for(let i=0;i<6;i++)ticks.append(make("span",clock(start+i*width/6).slice(0,5)));
+  return ticks;
+}
+
+function packedSession(s:Session,start:number,width:number) {
+  const button=make("button",undefined,"packed-session"+(s.parents.length?" child":""));
+  button.dataset.focusKey=s.id;
+  button.style.left=(s.start-start)/width*100+"%";
+  button.style.width=s.span/width*100+"%";
+  button.title=[label(s.id),s.models.join(", "),clock(s.start)+" – "+clock(s.latest)+" UTC",
+    quantity(s.count,"request"),quantity(s.failures,"failure"),full(s.tokens)+" tokens"].join(" · ");
+  button.setAttribute("aria-label",button.title);
+  button.onclick=()=>{
+    expanded=s.id;
+    draw();
+    const row=$("s-lanes").querySelector('[aria-expanded="true"]');
+    row.focus({preventScroll:true});
+    row.scrollIntoView({block:"center",inline:"nearest"});
+  };
+  for(const r of s.requests){
+    const mark=make("span",undefined,"session-mark"+(r.failed?" failed":""));
+    mark.style.left=s.span?(r.time-s.start)/s.span*100+"%":"0";
+    button.append(mark);
+  }
+  return button;
+}
+
+function lane(s:Session,start:number,width:number) {
+  const row=make("button",undefined,"session-row"+(s.parents.length?" child":""));
+  row.dataset.focusKey=s.id;
+  row.setAttribute("aria-expanded",String(expanded===s.id));
+  row.onclick=()=>{expanded=expanded===s.id?null:s.id;draw();};
+  const name=make("span",undefined,"session-name"), track=make("span",undefined,"session-track");
+  name.append(make("strong",(s.parents.length?"↳ ":"")+label(s.id)),make("small",s.models.join(", ")));
+  const band=make("span",undefined,"session-span");
+  band.style.left=(s.start-start)/width*100+"%";
+  band.style.width=s.span/width*100+"%";
+  track.append(band);
+  for(const r of s.requests) {
+    const mark=make("span",undefined,"session-mark"+(r.failed?" failed":""));
+    mark.style.left=(r.time-start)/width*100+"%";
+    mark.title=clock(r.time)+" · "+r.model+" · "+full(r.tokens)+" tokens"+(r.failed?" · Failed":"");
+    track.append(mark);
+  }
+  const cost=make("span",s.costUsd==null?"Unpriced":dollars(s.costUsd)+(s.unpriced?"*":""));
+  cost.title=quantity(s.count-s.unpriced,"priced request")+" · "+quantity(s.unpriced,"unpriced request");
+  row.append(name,track,make("span",full(s.count)),make("span",compact(s.tokens)),cost,make("span",s.count===1?"—":duration(s.span)));
+  if(expanded!==s.id)return [row];
+  const detail=make("div",undefined,"session-detail");
+  detail.append(make("strong",clock(s.start)+" – "+clock(s.latest)+" UTC"),
+    make("span",s.models.join(", ")),make("span",full(s.tokens)+" tokens"),make("span",quantity(s.failures,"failure")));
+  if(s.parents.length)detail.append(make("span","Parent · "+s.parents.map(label).join(", ")));
+  return [row,detail];
+}
