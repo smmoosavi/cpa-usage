@@ -1,3 +1,4 @@
+import { logger } from "../src/logger";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { buildAssets } from "./assets";
@@ -14,4 +15,4 @@ export async function buildArtifact(destination=join(root,"cpa-usage")){
     return destination;
   }finally{await rm(temporary,{recursive:true,force:true});}
 }
-if(import.meta.main){const path=await buildArtifact();console.log(`Built ${path} (${Bun.file(path).size.toLocaleString()} bytes). Requires Bun; no package installation.`);}
+if(import.meta.main){const path=await buildArtifact();logger.info(`Built ${path} (${Bun.file(path).size.toLocaleString()} bytes). Requires Bun; no package installation.`);}

@@ -1,3 +1,4 @@
+import { logger } from "./logger";
 import { mkdir, realpath, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -19,30 +20,30 @@ export function serviceUnit(directory:string,app:string,bun:string,args:string[]
 }
 export async function runService(args:string[]){
   if(!actions.includes(args[0]!)||(args[0]!=="install"&&args.length!==1)){
-    console.error(serviceUsage);return 2;
+    logger.error(serviceUsage);return 2;
   }
   if(args[0]==="install"){
     try{collectionOverride(args.slice(1));}
-    catch(error){console.error(`${error instanceof Error?error.message:"Invalid install arguments"}\n\n${serviceUsage}`);return 2;}
+    catch(error){logger.error(`${error instanceof Error?error.message:"Invalid install arguments"}\n\n${serviceUsage}`);return 2;}
   }
   if(process.platform!=="linux")throw new Error("Service commands require Linux with systemd");
   const configHome=process.env.XDG_CONFIG_HOME||join(homedir(),".config");
   if(!isAbsolute(configHome))throw new Error("XDG_CONFIG_HOME must be an absolute path");
   const path=join(configHome,"systemd","user",name),action=args[0]!;
   if(action==="info"){
-    console.log(`Service: ${path}\nInstalled: ${await Bun.file(path).exists()?"yes":"no"}`);
-    if(await Bun.file(path).exists())console.log(await Bun.file(path).text());
+    logger.info(`Service: ${path}\nInstalled: ${await Bun.file(path).exists()?"yes":"no"}`);
+    if(await Bun.file(path).exists())logger.info(await Bun.file(path).text());
     return 0;
   }
   const systemctl=async(command:string[])=>await Bun.spawn(["systemctl","--user",...command],{stdin:"inherit",stdout:"inherit",stderr:"inherit"}).exited;
   if(action==="uninstall"){
-    if(!await Bun.file(path).exists()){console.log(`Service is not installed at ${path}`);return 0;}
+    if(!await Bun.file(path).exists()){logger.info(`Service is not installed at ${path}`);return 0;}
     for(const command of ["stop","disable"]){
       const code=await systemctl([command,name]);
       if(code!==0)return code;
     }
     await unlink(path);
-    console.log(`Removed ${path}`);
+    logger.info(`Removed ${path}`);
     return await systemctl(["daemon-reload"]);
   }
   if(action==="install"){
@@ -51,7 +52,7 @@ export async function runService(args:string[]){
     const unit=serviceUnit(dirname(app),app,await realpath(process.execPath),args.slice(1));
     await mkdir(dirname(path),{recursive:true});
     await Bun.write(path,unit);
-    console.log(`Installed ${path}`);
+    logger.info(`Installed ${path}`);
   }
   const command=action==="install"?["daemon-reload"]:[action,name];
   return await systemctl(command);

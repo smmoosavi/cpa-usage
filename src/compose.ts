@@ -1,10 +1,11 @@
+import { logger } from "./logger";
 import { realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 
 export const composeUsage="Usage: cpa-usage compose init\n\nCreate compose.yaml beside the built app. Set HOST_UID and HOST_GID in .env. Existing files are preserved.";
 
 export async function runCompose(args:string[]){
-  if(args.length!==1||args[0]!=="init"){console.error(composeUsage);return 2;}
+  if(args.length!==1||args[0]!=="init"){logger.error(composeUsage);return 2;}
   if(process.platform!=="linux")throw new Error("This Compose template uses Linux host networking");
   const app=await realpath(resolve(process.argv[1]!));
   if(/\.[cm]?[jt]s$/.test(app))throw new Error("Build the app first, then run ./cpa-usage compose init");
@@ -28,7 +29,7 @@ export async function runCompose(args:string[]){
   catch(error){if((error as NodeJS.ErrnoException).code==="EEXIST")throw new Error(`Already exists: ${path}. File left unchanged.`);throw error;}
   const color=Boolean(process.stdout.isTTY)&&process.env.NO_COLOR===undefined;
   const style=(code:number,text:string)=>color?`\x1b[${code}m${text}\x1b[0m`:text;
-  console.log(`
+  logger.info(`
 ${style(32,"Created compose.yaml")}
   ${path}
 

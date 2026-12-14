@@ -1,6 +1,7 @@
 import { mkdir, readdir, rename, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Usage } from "../models/usage";
+import { fetchWithLogging } from "../http";
 
 const repository="https://api.github.com/repos/BerriAI/litellm/commits?path=model_prices_and_context_window.json&per_page=1";
 const rawUrl=(sha:string)=>`https://raw.githubusercontent.com/BerriAI/litellm/${sha}/model_prices_and_context_window.json`;
@@ -35,7 +36,7 @@ export class Pricing {
   private controller=new AbortController();
   private nextAttempt=0;
   lastCheckedAt:string|null=null;
-  constructor(readonly directory:string,private request:typeof fetch=fetch,readonly enabled=true){}
+  constructor(readonly directory:string,private request:(url:string,init?:RequestInit)=>Promise<Response>=fetchWithLogging,readonly enabled=true){}
   async load(){
     try{
       const snapshots:Snapshot[]=[];

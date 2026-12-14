@@ -20,6 +20,11 @@ Open **http://localhost:41053**. Optional settings: `HOST`, `PORT`, `DATA_DIR`.
 The server binds to `127.0.0.1` by default. To access it from another machine,
 configure `HOST` or use your existing reverse proxy.
 
+To troubleshoot requests or collection failures, set `LOG_LEVEL=debug` in `.env`
+and restart the app. Debug output shows request URLs, status codes, and timings,
+with account IDs for quota requests. The default level is `info`; use `warn` or
+`error` for less output.
+
 Usage drains continuously, waiting 10 seconds when empty. Quotas refresh at startup
 and every 10 minutes, with up to two retries per failed request. Endpoint failures
 keep the app running. The UI refreshes automatically and preserves filters.

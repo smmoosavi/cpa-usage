@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import type { LogLevel } from "./logger";
 export type Config = ReturnType<typeof loadConfig>;
 const boolean = (value:string,name:string) => {
     const normalized=value.trim().toLowerCase();
@@ -18,6 +19,8 @@ export function collectionOverride(args:string[]) {
   return override;
 }
 export function loadConfig(env: Record<string,string|undefined> = process.env, cwd = process.cwd(), args:string[] = []) {
+  const logLevel=env.LOG_LEVEL??"info";
+  if(!["debug","info","warn","error"].includes(logLevel))throw new Error("LOG_LEVEL must be debug, info, warn, or error");
   const collect=collectionOverride(args)??(env.NO_COLLECT!==undefined?!boolean(env.NO_COLLECT,"NO_COLLECT"):env.COLLECT!==undefined?boolean(env.COLLECT,"COLLECT"):true);
   const positive = (value: string | undefined, fallback: number, name: string) => {
     const parsed=Number(value ?? fallback);
@@ -27,7 +30,7 @@ export function loadConfig(env: Record<string,string|undefined> = process.env, c
   const managementUrl = (env.CPA_MANAGEMENT_URL ?? new URL("/v8/management",env.CPA_USAGE_URL ?? "http://localhost:8317").href).replace(/\/$/,"");
   const port=positive(env.PORT,41053,"PORT"); if(port>65535)throw new Error("PORT must be at most 65535");
   return {
-    cwd, collect, host:env.HOST ?? "127.0.0.1", port, password:env.MANAGEMENT_PASSWORD ?? "",
+    cwd, collect, logLevel:logLevel as LogLevel, host:env.HOST ?? "127.0.0.1", port, password:env.MANAGEMENT_PASSWORD ?? "",
     dataDirectory:resolve(cwd,env.DATA_DIR ?? "data"), managementUrl,
     pricing:env.PRICING!==undefined?boolean(env.PRICING,"PRICING"):true,
     usageUrl:env.CPA_USAGE_URL ?? `${managementUrl}/observability/usage/queue`,

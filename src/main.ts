@@ -1,3 +1,4 @@
+import { logger } from "./logger";
 import { startServer } from "./server";
 import type { Assets } from "./api/handler";
 import { loadConfig, type Config } from "./config";
@@ -20,6 +21,7 @@ Environment:
   DATA_DIR=PATH        Local data directory (default: ./data)
   HOST=ADDRESS        Listen address (default: 127.0.0.1)
   PORT=NUMBER         Listen port (default: 41053)
+  LOG_LEVEL=LEVEL     debug, info (default), warn, or error
   MANAGEMENT_PASSWORD CPA management password; not needed in report-only mode
   CPA_MANAGEMENT_URL  CPA management API URL
 
@@ -27,25 +29,25 @@ BOOL accepts true, false, 1, or 0. --no-collect=false enables collection.
 CLI flags override the environment; the last collection flag wins.`;
 export async function runApp(assets:Assets){
   const args=process.argv.slice(2);
-  if(args.includes("--help")||args.includes("-h")){console.log(args[0]==="service"?serviceUsage:args[0]==="compose"?composeUsage:usage);return;}
+  if(args.includes("--help")||args.includes("-h")){logger.info(args[0]==="service"?serviceUsage:args[0]==="compose"?composeUsage:usage);return;}
   if(args[0]==="compose"){
     try{process.exitCode=await runCompose(args.slice(1));}
-    catch(error){console.error(error instanceof Error?error.message:"Compose command failed");process.exitCode=1;}
+    catch(error){logger.error(error instanceof Error?error.message:"Compose command failed");process.exitCode=1;}
     return;
   }
   if(args[0]==="service"){
     try{process.exitCode=await runService(args.slice(1));}
-    catch(error){console.error(error instanceof Error?error.message:"Service command failed");process.exitCode=1;}
+    catch(error){logger.error(error instanceof Error?error.message:"Service command failed");process.exitCode=1;}
     return;
   }
   let config:Config;
   try{config=loadConfig(process.env,process.cwd(),args);}
-  catch(error){console.error(`${error instanceof Error?error.message:"Invalid configuration"}\n\n${usage}`);process.exitCode=2;return;}
+  catch(error){logger.error(`${error instanceof Error?error.message:"Invalid configuration"}\n\n${usage}`);process.exitCode=2;return;}
   let app:Awaited<ReturnType<typeof startServer>>;
   try{app=await startServer(config,assets);}
-  catch(error){console.error(error instanceof Error?error.message:"Unable to start CPA usage");process.exitCode=1;return;}
-  console.log(`CPA usage: ${app.server.url}`);
-  console.log(config.collect?"Collection enabled":"Report-only mode: collection disabled");
+  catch(error){logger.error(error instanceof Error?error.message:"Unable to start CPA usage");process.exitCode=1;return;}
+  logger.info(`CPA usage: ${app.server.url}`);
+  logger.info(config.collect?"Collection enabled":"Report-only mode: collection disabled");
   const stop=()=>{void app.close().then(()=>process.exit(0)).catch(()=>process.exit(1));};
   process.once("SIGINT",stop);process.once("SIGTERM",stop);
   return app;

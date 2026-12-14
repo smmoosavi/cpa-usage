@@ -1,3 +1,5 @@
+import { logger } from "../logger";
+import { fetchWithLogging } from "../http";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Config } from "../config";
 import { Store } from "../storage/store";
@@ -33,7 +35,7 @@ export class Collectors {
   private async request(url:string,init?:RequestInit) {
     if(!this.config.password)throw new Error("Set MANAGEMENT_PASSWORD in .env to enable collection");
     try {
-      return await fetch(url,{...init,headers:{Authorization:`Bearer ${this.config.password}`,"Content-Type":"application/json"},redirect:"error",signal:AbortSignal.any([this.controller.signal,AbortSignal.timeout(this.config.requestTimeoutMs)])});
+      return await fetchWithLogging(url,{...init,headers:{Authorization:`Bearer ${this.config.password}`,"Content-Type":"application/json"},redirect:"error",signal:AbortSignal.any([this.controller.signal,AbortSignal.timeout(this.config.requestTimeoutMs)])},value=>this.error(value));
     }catch(error){throw new Error(`${url}: ${error instanceof Error?error.message:String(error)}`);}
   }
   private async text(response:Response) {
@@ -63,7 +65,7 @@ export class Collectors {
         if(!Array.isArray(parsed))throw new Error("Usage endpoint did not return a JSON array; raw response saved");
         this.usage.lastSuccess=now();this.usage.lastError=null;
         if(parsed.length)continue;
-      }catch(error){if(this.controller.signal.aborted)break;this.usage.lastError=this.error(error);console.warn("[usage]",this.usage.lastError);}
+      }catch(error){if(this.controller.signal.aborted)break;this.usage.lastError=this.error(error);logger.warn("[usage]",this.usage.lastError);}
       finally{this.usage.running=false;}
       this.usage.nextAttempt=new Date(Date.now()+this.config.usageIntervalMs).toISOString();
       try{await this.wait(this.config.usageIntervalMs);}catch{break;}
@@ -74,7 +76,7 @@ export class Collectors {
     if(this.quotaTask)return this.quotaTask;
     if(this.controller.signal.aborted)return Promise.resolve();
     this.quotaTask=this.pollQuota().catch(error=>{
-      if(!this.controller.signal.aborted){this.quota.lastError=this.error(error);console.warn("[quota]",this.quota.lastError);}
+      if(!this.controller.signal.aborted){this.quota.lastError=this.error(error);logger.warn("[quota]",this.quota.lastError);}
     }).finally(()=>{
       this.quota.running=false;
       this.quota.nextAttempt=this.controller.signal.aborted?null:Bun.cron.parse(this.config.quotaCron,Date.now(),{tz:"UTC"})?.toISOString()??null;
@@ -101,16 +103,20 @@ export class Collectors {
         let result:QuotaResponse={observedAt:now(),statusCode:null,raw:null,error:null};
         try {
           return await this.retry(async()=>{
+            try {
             result={observedAt:now(),statusCode:null,raw:null,error:null};
+            logger.debug(`[quota] account=${account.authIndex} GET ${url}`);
             const response=await this.request(`${this.config.managementUrl}/requests/api-call`,{method:"POST",body:JSON.stringify({authIndex:account.authIndex,method:"GET",url,header:{...header,...extra}})});
             result.statusCode=response.status;result.raw=await this.text(response);
             if(!response.ok)throw new Error(`Management HTTP ${response.status}: ${this.config.managementUrl}/requests/api-call`);
             const envelope=parseJson(result.raw,"API-call envelope");
             const status=Number(envelope.status_code);
+            logger.debug(`[quota] account=${account.authIndex} GET ${url} ${status}`);
             if(!Number.isFinite(status)||status<200||status>=300)throw new Error(`Upstream HTTP ${status}: ${url.replace(/([?&]account_id=)[^&]*/g,"$1[redacted]")}`);
             const body=typeof envelope.body==="string"?parseJson(envelope.body,"upstream body"):envelope.body;
             if(!body||typeof body!=="object"||Array.isArray(body))throw new Error("Invalid upstream JSON body");
             return result;
+            }catch(error){logger.debug(`[quota] account=${account.authIndex} GET ${url} failed: ${this.error(error)}`);throw error;}
           });
         }catch(error){return {...result,error:this.error(error)};}
       };

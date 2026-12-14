@@ -1,9 +1,10 @@
+import { logger } from "../logger";
 import type { Collectors } from "../collectors/jobs";
 import { Store } from "../storage/store";
 export type Assets=Record<string,{body:string;contentType:string}>;
 export function createHandler(store:Store,collectors:Collectors,assets:Assets={},historyStatus:()=>unknown=()=>null) {
   const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
-  return (request:Request):Response=>{
+  const handle=(request:Request):Response=>{
     const url=new URL(request.url),path=url.pathname,params=url.searchParams;
     if(request.method!=="GET"&&request.method!=="HEAD")return new Response("Method not allowed",{status:405,headers:{Allow:"GET, HEAD"}});
     try {
@@ -28,7 +29,13 @@ export function createHandler(store:Store,collectors:Collectors,assets:Assets={}
       const asset=Object.hasOwn(assets,path)?assets[path]:null;
       if(asset)return new Response(request.method==="HEAD"?null:asset.body,{headers:{"Content-Type":asset.contentType,"Cache-Control":"no-cache","X-Content-Type-Options":"nosniff"}});
       return json({error:"Not found"},404);
-    }catch(error){console.error("[http]",error instanceof Error?error.message:"Request failed");return json({error:"Request failed"},500);}
+    }catch(error){logger.error("[http]",error instanceof Error?error.message:"Request failed");return json({error:"Request failed"},500);}
+  };
+  return (request:Request):Response=>{
+    const started=performance.now();
+    const response=handle(request);
+    logger.debug(`[http] ${request.method} ${new URL(request.url).pathname} ${response.status} ${(performance.now()-started).toFixed(1)}ms`);
+    return response;
   };
 }
 const startedAt=new Date().toISOString();
