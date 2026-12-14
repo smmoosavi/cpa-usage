@@ -30,6 +30,13 @@ test("value charts use constant segments, truncate early resets, and shade unkno
     expect(Number(band.attrs.height)).toBeGreaterThan(0);
     expect(Number(band.attrs.y)).toBeLessThan(Number(lines[0].attrs.y1));
     expect(ranges.every(range=>range.attrs.tabindex==="0")).toBe(true);
+    expect(svg.children.some(child=>child.tag==="rect")).toBe(false);
+    const separated=valueChart([row(3000,4000,200),{...row(0,3500,150),effectiveEnd:1000}]) as Element;
+    const plot=separated.children[1].children[0];
+    const gaps=plot.children.filter(child=>child.tag==="rect");
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0].attrs).toMatchObject({x:String(90+886/4),width:"443",height:"228",fill:"var(--muted)",opacity:"0.08"});
+    expect(plot.children.filter(child=>child.tag==="g")).toHaveLength(2);
     const empty=valueChart([row(0,1000,null)]) as Element;
     expect(empty.children.at(-1)?.textContent).toContain("No estimated windows yet");
     const unbounded=valueChart([{...row(0,1000,150),upperUsd:null}]) as Element;

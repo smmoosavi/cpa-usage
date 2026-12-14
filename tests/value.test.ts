@@ -110,3 +110,9 @@ test("one-second API reset drift retains all consumption in one 5-hour allowance
   expect(rows.find(row=>row.start===start)).toMatchObject({usd:100,cost:30,consumed:30,requests:2,effectiveEnd:start+300000});
   expect(rows.find(row=>row.start===start+300000)?.usd).toBe(250);
 });
+
+test("consumption between polls without requests does not dilute priced segments",()=>{
+  const points=[point(0,0),point(100,10),point(700,40),point(800,50)];
+  expect(estimateWindows(points,[request(100,10),request(800,20)])[0])
+    .toMatchObject({usd:150,cost:30,consumed:20,requests:2});
+});

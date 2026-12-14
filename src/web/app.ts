@@ -70,8 +70,13 @@ async function refresh(){
       }
       if(current!==revision)return;renderValue(points,requests,choices);renderStatus(status);
     }else{
-      const [history,choices,status]=await Promise.all([json("/api/quota/history?"+query("q-"),signal),json("/api/quota/accounts",signal),json("/api/status",signal)]);
-      if(current!==revision)return;renderQuota(history,choices);renderStatus(status);
+      // Hidden observations can establish a refill just outside the selected dates.
+      const filter=query("q-");
+      const from=filter.has("from")?Date.parse(filter.get("from")!):-Infinity,to=filter.has("to")?Date.parse(filter.get("to")!):Infinity;
+      if(from>=to)throw new Error("From must be earlier than through");
+      filter.delete("from");filter.delete("to");
+      const [history,choices,status]=await Promise.all([json("/api/quota/history?"+filter,signal),json("/api/quota/accounts",signal),json("/api/status",signal)]);
+      if(current!==revision)return;renderQuota(history,choices,from,to);renderStatus(status);
     }
     $("message").hidden=true;$("updated").textContent="Updated "+new Date().toLocaleTimeString();
   }catch(error){if(current!==revision||signal.aborted)return;$("message").hidden=false;$("message").textContent=(error instanceof Error?error.message:"Refresh failed")+". Retrying automatically; previous data remains visible.";$("updated").textContent="Unable to refresh";}

@@ -18,16 +18,23 @@ export function valueChart(rows:WindowValue[]){
     const time=first+(last-first)*i/4;
     svg.append(svgNode("text",{x:x(time),y:279,"text-anchor":i===0?"start":i===4?"end":"middle",fill:"var(--muted)","font-size":11},new Date(time).toISOString().slice(5,16).replace("T"," ")));
   }
+  const shade=(start:number,end:number)=>svgNode("rect",{x:x(start),y:top,width:Math.max(1,x(end)-x(start)),height:bottom-top,fill:"var(--muted)",opacity:.08});
   ordered.forEach((row,index)=>{
     // Early resets end the previous segment; gaps are never interpolated.
     const end=Math.min(row.effectiveEnd??row.end,ordered[index+1]?.start??row.end);
+    const next=ordered[index+1];
+    if(next&&end<next.start){
+      const gap=shade(end,next.start);
+      gap.append(svgNode("title",{},instant(end)+" – "+instant(next.start)+" UTC · No active window observed"));
+      svg.append(gap);
+    }
     if(end<=row.start)return;
     const bounds=row.lowerUsd===null?"":" · Rounding bounds: "+money(row.lowerUsd)+" to "+(row.upperUsd===null?"no finite upper bound":money(row.upperUsd))+" (assumes nearest 1 pp)";
     const label=instant(row.start)+" – "+instant(end)+" UTC · "+(row.usd===null?"Unestimated: "+row.reason:money(row.usd)+" full allowance"+bounds+" · "+money(row.cost)+" matched cost · "+row.consumed.toFixed(2)+" pp consumed");
     const group=svgNode("g",{tabindex:0,role:"img","aria-label":label});
     group.dataset.focusKey=JSON.stringify([row.account,row.kind,row.start,row.end]);group.append(svgNode("title",{},label));
     if(row.usd===null){
-      group.append(svgNode("rect",{x:x(row.start),y:top,width:Math.max(1,x(end)-x(row.start)),height:bottom-top,fill:"var(--muted)",opacity:.08}));
+      group.append(shade(row.start,end));
     }else{
       if(row.lowerUsd!==null){
         const bandTop=row.upperUsd===null?top:y(row.upperUsd),bandBottom=y(row.lowerUsd);
@@ -39,6 +46,6 @@ export function valueChart(rows:WindowValue[]){
     svg.append(group);
   });
   wrap.append(svg);panel.append(wrap);
-  panel.append(make("p",maximum===0&&ordered.every(row=>row.usd===null)?"No estimated windows yet. Gray ranges are unestimated.":"Lines show estimated full value; green bands show rounding bounds assuming nearest 1 pp (±0.5 pp per observation). A dashed top edge means no finite upper bound. Gray ranges are unestimated. Hover or focus for details. Bounds cover rounding only, not missing usage or pricing uncertainty.","muted value-chart-note"));
+  panel.append(make("p",maximum===0&&ordered.every(row=>row.usd===null)?"No estimated windows yet. Gray marks gaps between windows and windows without estimates.":"Lines show estimated full value; green bands show rounding bounds assuming nearest 1 pp (±0.5 pp per observation). A dashed top edge means no finite upper bound. Gray marks gaps between windows and windows without estimates. Hover or focus for details. Bounds cover rounding only, not missing usage or pricing uncertainty.","muted value-chart-note"));
   return panel;
 }

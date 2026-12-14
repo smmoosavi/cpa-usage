@@ -150,6 +150,12 @@ test("quota and value charts keep the same account and window order, including m
     const titles=(id:string)=>get(id).children.map(panel=>panel.children[0].children[0].textContent.replace(" · Codex", ""));
     expect(titles("quota-charts")).toEqual(["Alpha · 5-hour","Alpha · weekly","Alpha · monthly","Zulu · monthly"]);
     expect(titles("value-charts")).toEqual(titles("quota-charts"));
+
+    const weekly=points.filter(p=>p.kind==="weekly");
+    const full={...weekly[0],startAt:"2026-12-02T00:00:00Z",observedAt:"2026-12-02T00:00:00Z",endAt:"2026-12-09T00:00:00Z",usedPercent:0,remainingPercent:100};
+    renderQuota({points:[...weekly,full]},choices,-Infinity,Date.parse(full.observedAt));
+    expect(get("quota-charts").children[0].children[0].children[1].textContent).toBe("2 observations · UTC");
+    expect(get("windows").children[0].children[8].textContent).toBe("Early · 2026-12-01 01:00:00 – 2026-12-02 00:00:00");
   }finally{if(original)(globalThis as any).document=original;else delete (globalThis as any).document;}
 });
 
