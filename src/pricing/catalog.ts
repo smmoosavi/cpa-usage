@@ -38,10 +38,11 @@ export class Pricing {
   constructor(readonly directory:string,private request:typeof fetch=fetch,readonly enabled=true){}
   async load(){
     try{
+      const snapshots:Snapshot[]=[];
       for(const file of (await readdir(this.directory)).filter(file=>file.endsWith(".json")).sort()){
-        try{const value=JSON.parse(await readFile(join(this.directory,file),"utf8"));if(validSnapshot(value)&&hash(JSON.stringify(value.models))===value.hash)this.snapshots.push(value);}catch{/* Incomplete snapshots never affect usage reports. */}
+        try{const value=JSON.parse(await readFile(join(this.directory,file),"utf8"));if(validSnapshot(value)&&hash(JSON.stringify(value.models))===value.hash)snapshots.push(value);}catch{/* Incomplete snapshots never affect usage reports. */}
       }
-      this.snapshots.sort((a,b)=>a.observedAt.localeCompare(b.observedAt));
+      this.snapshots=snapshots.sort((a,b)=>a.observedAt.localeCompare(b.observedAt));
       this.lastCheckedAt=this.snapshots.at(-1)?.observedAt??null;
     }catch{/* No snapshot yet is a normal unavailable state. */}
   }

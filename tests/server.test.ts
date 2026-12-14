@@ -1,4 +1,4 @@
-import { expect,test } from "bun:test";
+import { expect,test,spyOn } from "bun:test";
 import { mkdtemp,rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,15 +6,90 @@ import { loadConfig } from "../src/config";
 import { startServer } from "../src/server";
 import { Collectors } from "../src/collectors/jobs";
 import { Store } from "../src/storage/store";
+import { Pricing } from "../src/pricing/catalog";
 
 async function temporary(run:(directory:string)=>Promise<void>){const directory=await mkdtemp(join(tmpdir(),"cpa-server-"));try{await run(directory);}finally{await rm(directory,{recursive:true,force:true});}}
 async function waitFor(condition:()=>boolean){const end=Date.now()+5000;while(!condition()){if(Date.now()>end)throw new Error("Timed out");await Bun.sleep(5);}}
+
+test("startup serves HTTP and starts collectors while saved pricing and history are still loading",async()=>temporary(async root=>{
+  const gate=Promise.withResolvers<void>();
+  const load=Pricing.prototype.load,importLegacy=Store.prototype.importLegacy;
+  const pricingLoad=spyOn(Pricing.prototype,"load").mockImplementation(async function(){await gate.promise;await load.call(this);});
+  const historyLoad=spyOn(Store.prototype,"importLegacy").mockImplementation(async function(legacy){await gate.promise;await importLegacy.call(this,legacy);});
+  const endpoint=Bun.serve({hostname:"127.0.0.1",port:0,fetch(request){return Response.json(new URL(request.url).pathname.endsWith("credentials")?{files:[]}:[]);}});
+  await Bun.write(join(root,"usage","old.json"),'[{"model":"loaded-later"}]');
+  const starting=startServer({...loadConfig({PRICING:"false"},root),port:0,password:"test",managementUrl:endpoint.url.href.replace(/\/$/,""),usageUrl:endpoint.url.href});
+  let timeout:ReturnType<typeof setTimeout>|undefined;
+  try {
+    const app=await Promise.race([starting,new Promise<never>((_,reject)=>{timeout=setTimeout(()=>reject(new Error("Startup waited for background data")),1000);})]);
+    const status=await(await fetch(new URL("/api/status",app.server.url))).json();
+    expect(status.history.running).toBe(true);expect(status.pricing.available).toBe(false);
+    expect(status.usage.lastAttempt).not.toBeNull();
+    expect((await fetch(new URL("/api/usage/summary",app.server.url))).status).toBe(200);
+    gate.resolve();await app.syncHistory();
+    expect(app.store.requests().total).toBe(1);
+  }finally{
+    clearTimeout(timeout);gate.resolve();await(await starting).close();
+    pricingLoad.mockRestore();historyLoad.mockRestore();endpoint.stop(true);
+  }
+}));
+
+test("connection failures identify usage and credentials URLs and redact the password",async()=>temporary(async root=>{
+  const endpoint=Bun.serve({hostname:"127.0.0.1",port:0,fetch(){return new Response();}});
+  const base=endpoint.url.href;await endpoint.stop(true);
+  const app=await startServer({...loadConfig({PRICING:"false"},root),port:0,password:"PRIVATE_PASSWORD",usageUrl:base+"usage/PRIVATE_PASSWORD",managementUrl:base+"management",retryDelayMs:1});
+  try {
+    await waitFor(()=>app.collectors.usage.lastError!==null);
+    await app.collectors.runQuota();
+    expect(app.collectors.usage.lastError).toContain(base+"usage/[redacted]");
+    expect(app.collectors.quota.lastError).toContain(base+"management/credentials");
+    expect(JSON.stringify(app.collectors.status())).not.toContain("PRIVATE_PASSWORD");
+    expect((await fetch(new URL("/api/status",app.server.url))).status).toBe(200);
+  }finally{await app.close();}
+}));
+
+test("HTTP errors redact URL-encoded and form-encoded passwords",async()=>temporary(async root=>{
+  const password="example+[password] with spaces";
+  const endpoint=Bun.serve({hostname:"127.0.0.1",port:0,fetch(){return new Response("unavailable",{status:503});}});
+  const store=await Store.open(join(root,"data"));
+  try {
+    const forms=[encodeURI(password),encodeURIComponent(password),new URLSearchParams({password}).toString().slice(9)];
+    const encodings=[...forms,...forms.map(value=>value.replace(/%[0-9A-F]{2}/g,escape=>escape.toLowerCase()))];
+    for(const url of [...encodings.map(encoded=>endpoint.url.href+"?password="+encoded),new URL("/"+password,endpoint.url).href]){
+      const jobs=new Collectors({...loadConfig({},root),password,usageUrl:url,managementUrl:url,retryDelayMs:1},store);
+      try {
+        jobs.start();await waitFor(()=>jobs.usage.lastError!==null);await jobs.runQuota();
+        expect(jobs.usage.lastError).toContain("[redacted]");
+        const status=JSON.stringify(jobs.status());expect(status).not.toContain(password);
+        for(const encoded of encodings)expect(status).not.toContain(encoded);
+      }finally{await jobs.stop();}
+    }
+  }finally{store.close();await endpoint.stop(true);}
+}));
+
+test("body transfer timeouts include usage and quota endpoint URLs",async()=>temporary(async root=>{
+  let stallCredentials=true;
+  const endpoint=Bun.serve({hostname:"127.0.0.1",port:0,fetch(request){
+    if(!stallCredentials&&new URL(request.url).pathname.endsWith("credentials"))return Response.json({files:[{provider:"codex",auth_index:"one"}]});
+    return new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode("{"));}}));
+  }});
+  const base=endpoint.url.href;
+  const app=await startServer({...loadConfig({PRICING:"false"},root),port:0,password:"test",usageUrl:base+"usage",managementUrl:base+"management",requestTimeoutMs:50,retryDelayMs:1});
+  try {
+    await waitFor(()=>app.collectors.usage.lastError!==null);await app.collectors.runQuota();
+    expect(app.collectors.usage.lastError).toContain(base+"usage");
+    expect(app.collectors.quota.lastError).toContain(base+"management/credentials");
+    stallCredentials=false;await app.collectors.runQuota();
+    expect(app.collectors.status().accounts[0].lastError).toContain(base+"management/requests/api-call");
+  }finally{await app.close();await endpoint.stop(true);}
+}));
 
 test("HTTP server ingests legacy and new history automatically and serves only normalized data",async()=>temporary(async root=>{
   await Bun.write(join(root,"usage","old.json"),JSON.stringify([{timestamp:"2026-12-11T12:00:00Z",auth_index:"account-one",model:"one",tokens:{total_tokens:5},api_key:"SECRET"}]));
   const app=await startServer({...loadConfig({PRICING:"false"},root),port:0},{"/":{body:"<h1>Test</h1>",contentType:"text/html"}},false);
   const get=(path:string)=>fetch(new URL(path,app.server.url));
   try {
+    await app.syncHistory();
     expect((await (await get("/api/usage/summary")).json()).totals.requests).toBe(1);
     expect(await (await get("/")).text()).toBe("<h1>Test</h1>");
     expect((await get("/api/usage/requests?from=2026-12-11T12:00:00Z")).status).toBe(200);
@@ -62,6 +137,21 @@ test("unavailable collectors do not stop HTTP serving and can be shut down durin
   }finally{await app.close();endpoint.stop(true);}
 }));
 
+test("subscription failures include the endpoint without exposing the account ID",async()=>temporary(async root=>{
+  const accountId="PRIVATE_ACCOUNT_ID";
+  const endpoint=Bun.serve({hostname:"127.0.0.1",port:0,fetch(request){
+    if(new URL(request.url).pathname.endsWith("credentials"))return Response.json({files:[{provider:"codex",auth_index:"one",chatgpt_account_id:accountId}]});
+    return Response.json({status_code:401,body:"unauthorized"});
+  }});
+  const app=await startServer({...loadConfig({PRICING:"false"},root),port:0,password:"test",managementUrl:endpoint.url.href.replace(/\/$/,""),retryDelayMs:1},{},false);
+  try {
+    await app.collectors.runQuota();
+    const status=await(await fetch(new URL("/api/status",app.server.url))).text();
+    expect(status).toContain("https://chatgpt.com/backend-api/subscriptions?account_id=[redacted]");
+    expect(status).not.toContain(accountId);
+  }finally{await app.close();await endpoint.stop(true);}
+}));
+
 test("collector status never exposes malformed response bodies and accounts advertise their next poll",async()=>temporary(async root=>{
   let mode="credentials";
   const secret="PRIVATE_UPSTREAM_VALUE";
@@ -85,6 +175,7 @@ test("legacy import errors do not hide current data or warnings",async()=>tempor
   const config={...loadConfig({PRICING:"false"},root),port:0,legacy:{usage:[join(root,"broken-legacy")],quota:[]}};
   const app=await startServer(config,{},false);
   try {
+    await app.syncHistory();
     expect(app.store.requests().total).toBe(1);
     const status=await(await fetch(new URL("/api/status",app.server.url))).json();
     expect(status.history.lastError).toContain("Legacy history import failed");expect(status.history.warnings).toHaveLength(1);
@@ -103,6 +194,7 @@ test("report-only mode indexes local history and serves reports without any upst
   const config={...loadConfig({COLLECT:"false",PRICING:"false"},root),port:0,managementUrl:endpoint.url.href.replace(/\/$/,""),usageUrl:endpoint.url.href,usageIntervalMs:10};
   const app=await startServer(config);
   try {
+    await app.syncHistory();
     const status=await(await fetch(new URL("/api/status",app.server.url))).json();
     expect(status.collectionEnabled).toBe(false);expect(status.usage.enabled).toBe(false);expect(status.quota.enabled).toBe(false);
     expect(status.usage.nextAttempt).toBeNull();expect(status.quota.nextAttempt).toBeNull();

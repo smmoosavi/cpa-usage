@@ -83,6 +83,19 @@ test("failed first downloads stay unavailable and malformed catalogs never repla
   pricing.snapshots=[snapshot()];await pricing.refresh();expect(pricing.snapshots).toHaveLength(1);expect(pricing.estimate(usage()).usd).not.toBeNull();await pricing.close();
 }));
 
+test("saved prices become available as one complete sorted catalog",async()=>temporary(async directory=>{
+  const snapshots=[snapshot("2026-12-12T00:00:00.000Z"),snapshot("2026-12-10T00:00:00.000Z"),snapshot("2026-12-11T00:00:00.000Z")];
+  for(const [index,value] of snapshots.entries())await Bun.write(join(directory,`${index}.json`),JSON.stringify(value));
+  const pricing=new Pricing(directory,fetch,false);
+  let loaded=false;
+  const loading=pricing.load().finally(()=>{loaded=true;});
+  try {
+    while(!loaded){expect([0,3]).toContain(pricing.snapshots.length);await new Promise<void>(resolve=>setImmediate(resolve));}
+    await loading;
+    expect(pricing.snapshots.map(value=>value.observedAt)).toEqual(snapshots.map(value=>value.observedAt).sort());
+  }finally{await loading;await pricing.close();}
+}));
+
 test("filtered APIs aggregate priced and unpriced requests without exposing raw metadata",async()=>temporary(async directory=>{
   const store=await Store.open(directory);const config=loadConfig({COLLECT:"false",PRICING:"false"},directory);const collectors=new Collectors(config,store);
   try{

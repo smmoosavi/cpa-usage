@@ -17,13 +17,28 @@ export class Collectors {
   private cron:ReturnType<typeof Bun.cron>|null=null;
   constructor(readonly config:Config,readonly store:Store) {}
   private error(error:unknown) {
-    const message=error instanceof Error?error.message:String(error);
-    return this.config.password?message.replaceAll(this.config.password,"[redacted]"):message;
+    let message=error instanceof Error?error.message:String(error);
+    if(this.config.password){
+      // URL serializers escape different subsets of characters; match each byte encoding too.
+      const pattern=Array.from(this.config.password,char=>{
+        const literal=char.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+        const encoded=Array.from(new TextEncoder().encode(char),byte=>"%"+byte.toString(16).padStart(2,"0")).join("").replace(/[a-f]/g,hex=>`[${hex.toUpperCase()}${hex}]`);
+        return `(?:${literal}|${encoded}${char===" "?"|\\+":""})`;
+      }).join("");
+      message=message.replace(new RegExp(pattern,"g"),"[redacted]");
+    }
+    return message;
   }
   private async wait(ms:number) { await delay(ms,undefined,{signal:this.controller.signal}); }
   private async request(url:string,init?:RequestInit) {
     if(!this.config.password)throw new Error("Set MANAGEMENT_PASSWORD in .env to enable collection");
-    return fetch(url,{...init,headers:{Authorization:`Bearer ${this.config.password}`,"Content-Type":"application/json"},redirect:"error",signal:AbortSignal.any([this.controller.signal,AbortSignal.timeout(this.config.requestTimeoutMs)])});
+    try {
+      return await fetch(url,{...init,headers:{Authorization:`Bearer ${this.config.password}`,"Content-Type":"application/json"},redirect:"error",signal:AbortSignal.any([this.controller.signal,AbortSignal.timeout(this.config.requestTimeoutMs)])});
+    }catch(error){throw new Error(`${url}: ${error instanceof Error?error.message:String(error)}`);}
+  }
+  private async text(response:Response) {
+    try{return await response.text();}
+    catch(error){throw new Error(`${response.url}: ${error instanceof Error?error.message:String(error)}`);}
   }
   private async retry<T>(operation:()=>Promise<T>) {
     for(let attempt=0;;attempt++) {
@@ -41,8 +56,8 @@ export class Collectors {
       this.usage.running=true;this.usage.lastAttempt=now();this.usage.nextAttempt=null;
       try {
         const response=await this.request(this.config.usageUrl);
-        if(!response.ok){await response.body?.cancel();throw new Error(`Usage HTTP ${response.status}`);}
-        const raw=await response.text();
+        if(!response.ok){await response.body?.cancel();throw new Error(`Usage HTTP ${response.status}: ${this.config.usageUrl}`);}
+        const raw=await this.text(response);
         let parsed:unknown;try{parsed=JSON.parse(raw);}catch{}
         if(!Array.isArray(parsed)||parsed.length)await this.store.save("usage",raw);
         if(!Array.isArray(parsed))throw new Error("Usage endpoint did not return a JSON array; raw response saved");
@@ -71,8 +86,8 @@ export class Collectors {
     this.quota.running=true;this.quota.lastAttempt=now();this.quota.nextAttempt=null;
     const accounts=await this.retry(async()=>{
       const response=await this.request(`${this.config.managementUrl}/credentials`);
-      if(!response.ok){await response.body?.cancel();throw new Error(`Credentials HTTP ${response.status}`);}
-      return quotaAccounts(parseJson(await response.text(),"credentials response").files);
+      if(!response.ok){await response.body?.cancel();throw new Error(`Credentials HTTP ${response.status}: ${this.config.managementUrl}/credentials`);}
+      return quotaAccounts(parseJson(await this.text(response),"credentials response").files);
     });
     this.activeAccounts=new Set(accounts.map(account=>account.authIndex));
     const errors:string[]=[];
@@ -88,11 +103,11 @@ export class Collectors {
           return await this.retry(async()=>{
             result={observedAt:now(),statusCode:null,raw:null,error:null};
             const response=await this.request(`${this.config.managementUrl}/requests/api-call`,{method:"POST",body:JSON.stringify({authIndex:account.authIndex,method:"GET",url,header:{...header,...extra}})});
-            result.statusCode=response.status;result.raw=await response.text();
-            if(!response.ok)throw new Error(`Management HTTP ${response.status}`);
+            result.statusCode=response.status;result.raw=await this.text(response);
+            if(!response.ok)throw new Error(`Management HTTP ${response.status}: ${this.config.managementUrl}/requests/api-call`);
             const envelope=parseJson(result.raw,"API-call envelope");
             const status=Number(envelope.status_code);
-            if(!Number.isFinite(status)||status<200||status>=300)throw new Error(`Upstream HTTP ${status}`);
+            if(!Number.isFinite(status)||status<200||status>=300)throw new Error(`Upstream HTTP ${status}: ${url.replace(/([?&]account_id=)[^&]*/g,"$1[redacted]")}`);
             const body=typeof envelope.body==="string"?parseJson(envelope.body,"upstream body"):envelope.body;
             if(!body||typeof body!=="object"||Array.isArray(body))throw new Error("Invalid upstream JSON body");
             return result;

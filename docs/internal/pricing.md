@@ -38,9 +38,12 @@ usage history to preserve the observations used for estimates.
 
 ## Download and refresh lifecycle
 
-1. On startup, load valid saved snapshots and sort them by observation time.
-2. Start the server without waiting for a network pricing download. If enabled,
-   attempt a refresh in the background, even when saved prices exist.
+1. Start serving after opening the local database. Load valid saved pricing
+   snapshots and import/index history in the background alongside collectors.
+   Reports may briefly show missing prices or incomplete history while loading.
+2. Sort saved snapshots by observation time, then, if enabled, attempt a pricing
+   refresh in the background, even when saved prices exist. Saved prices remain
+   usable during the download.
 3. Resolve the latest commit affecting the catalog through GitHub:
    `https://api.github.com/repos/BerriAI/litellm/commits?path=model_prices_and_context_window.json&per_page=1`.
 4. Fetch the catalog at that exact revision:
