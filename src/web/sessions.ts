@@ -11,7 +11,7 @@ const quantity = (n:number, noun:string) => full(n)+" "+noun+(n===1?"":"s");
 const clock = (time:number) => instant(time).slice(11);
 const label = (id:string) => "#"+id.slice(0,8);
 
-export function groupSessions(events:Event[]) {
+export function groupSessions(events:Event[],bounds:Day["bounds"]={},from=-Infinity,to=Infinity) {
   // The API returns requests in timestamp order.
   const groups = new Map<string,Event[]>();
   for (const event of events) {
@@ -19,25 +19,40 @@ export function groupSessions(events:Event[]) {
     groups.get(event.id)!.push(event);
   }
   return Array.from(groups,([id,requests])=>{
-    const start=requests[0].time, latest=requests.at(-1)!.time;
+    const {first,last}=bounds[id]??{first:requests[0].time,last:requests.at(-1)!.time};
+    const start=Math.max(first,from),latest=Math.min(last,to);
     const parents=[...new Set(requests.flatMap(r=>r.parent && r.parent!==id ? [r.parent] : []))];
     const priced=requests.filter(r=>r.costUsd!=null);
-    return {id,requests,start,latest,parents,span:latest-start,count:requests.length,
+    return {id,requests,start,latest,first,last,row:bounds[id]?.row,before:first<from,after:last>=to,parents,span:last-first,count:requests.length,
       costUsd:priced.length?priced.reduce((sum,r)=>sum+r.costUsd!,0):null,unpriced:requests.length-priced.length,
       tokens:requests.reduce((sum,r)=>sum+r.tokens,0), failures:requests.filter(r=>r.failed).length,
       models:[...new Set(requests.map(r=>r.model))]};
-  });
+  }).sort((a,b)=>a.start-b.start);
 }
 type Session = ReturnType<typeof groupSessions>[number];
 
-// Sessions arrive in first-request order. Reserve space for the last mark
-// and a small gap so even single-request sessions remain distinguishable.
+// Reserve the overnight rows first, even when their first mark is late in the day.
 export function packSessions(sessions:Session[],gap:number) {
   const rows:Session[][]=[];
-  for(const session of sessions) {
-    const row=rows.find(items=>items.at(-1)!.latest+gap<=session.start);
+  const pinned=new Map<number,Session>();
+  for(const session of sessions){
+    if(session.row===undefined)continue;
+    while(rows.length<=session.row)rows.push([]);
+    pinned.set(session.row,session);
+  }
+  for(const session of sessions){
+    if(session.row!==undefined)continue;
+    const row=rows.find((items,index)=>{
+      const fixed=pinned.get(index);
+      if(fixed&&session.latest+gap>fixed.start&&fixed.latest+gap>session.start)return false;
+      return !items.length||items.at(-1)!.latest+gap<=session.start;
+    });
     if(row)row.push(session);
     else rows.push([session]);
+  }
+  for(const [index,session] of pinned){
+    rows[index].push(session);
+    rows[index].sort((a,b)=>a.start-b.start);
   }
   return rows;
 }
@@ -125,10 +140,10 @@ function draw() {
   const start=selected===null?first:starts[selected];
   const width=selected===null?end-first:(starts[selected+1]??end)-start;
   const visible=events.filter(e=>e.time>=start&&e.time<start+width);
-  const sessions=groupSessions(visible);
+  const sessions=groupSessions(visible,data.bounds,start,start+width);
   $("s-compact-panel").hidden=!sessions.length;
   const pixels=$("s-packed").clientWidth||540;
-  updateChart("s-packed",JSON.stringify([start,width,pixels,visible]),()=>{
+  updateChart("s-packed",JSON.stringify([start,width,pixels,visible,data.bounds]),()=>{
     const rows=packSessions(sessions,8*width/pixels);
     $("s-packed-count").textContent=quantity(sessions.length,"session")+" in "+quantity(rows.length,"row");
     const axis=timeTicks(start,width);
@@ -140,15 +155,15 @@ function draw() {
     })];
   });
   const sort=$("s-sort").value as "start"|"latest"|"count"|"tokens"|"span";
-  sessions.sort((a,b)=>sort==="start"?a.start-b.start:b[sort]-a[sort]||b.latest-a.latest);
+  sessions.sort((a,b)=>sort==="start"?a.first-b.first:sort==="latest"?b.last-a.last:b[sort]-a[sort]||b.last-a.last);
   $("s-all").hidden=selected===null;
   $("s-title").textContent=selected===null?"Full day · "+zone():clock(start).slice(0,5)+" – "+clock(start+width-1).slice(0,5)+" "+hourZone(start);
   $("s-summary").textContent=quantity(sessions.length,"session")+" · "+quantity(visible.length,"request")+" · "+
     compact(sessions.reduce((sum,s)=>sum+s.tokens,0))+" tokens · "+quantity(visible.filter(r=>r.failed).length,"failure");
-  updateChart("s-lanes",JSON.stringify([start,width,sort,expanded,visible]),()=>{
+  updateChart("s-lanes",JSON.stringify([start,width,sort,expanded,visible,data.bounds]),()=>{
     if(!sessions.length)return [make("p","No session activity in this "+(selected===null?"day.":"hour."),"no-results")];
     const axis=make("div",undefined,"session-row session-axis");
-    axis.append(make("span","Session / model"),timeTicks(start,width),make("span","Requests"),make("span","Tokens"),make("span","Est. cost · USD"),make("span","Span"));
+    axis.append(make("span","Session / model"),timeTicks(start,width),make("span","Requests"),make("span","Tokens"),make("span","Est. cost · USD"),make("span","Full span"));
     return [axis,...sessions.flatMap(s=>lane(s,start,width))];
   });
 }
@@ -159,12 +174,21 @@ function timeTicks(start:number,width:number) {
   return ticks;
 }
 
+function sessionTime(s:Session){
+  if(s.before||s.after)return instant(s.first)+" – "+instant(s.last)+" "+zone();
+  return clock(s.first)+" – "+clock(s.last)+" "+zone();
+}
+function continuation(s:Session){
+  return (s.before?" continues-before":"")+(s.after?" continues-after":"");
+}
+
 function packedSession(s:Session,start:number,width:number) {
-  const button=make("button",undefined,"packed-session"+(s.parents.length?" child":""));
+  const button=make("button",undefined,"packed-session"+(s.parents.length?" child":"")+continuation(s));
   button.dataset.focusKey=s.id;
   button.style.left=(s.start-start)/width*100+"%";
-  button.style.width=s.span/width*100+"%";
-  button.title=[label(s.id),s.models.join(", "),clock(s.start)+" – "+clock(s.latest)+" "+zone(),
+  const visibleSpan=s.latest-s.start;
+  button.style.width=visibleSpan/width*100+"%";
+  button.title=[label(s.id),s.models.join(", "),sessionTime(s),duration(s.span),
     quantity(s.count,"request"),quantity(s.failures,"failure"),full(s.tokens)+" tokens"].join(" · ");
   button.setAttribute("aria-label",button.title);
   button.onclick=()=>{
@@ -176,7 +200,7 @@ function packedSession(s:Session,start:number,width:number) {
   };
   for(const r of s.requests){
     const mark=make("span",undefined,"session-mark"+(r.failed?" failed":""));
-    mark.style.left=s.span?(r.time-s.start)/s.span*100+"%":"0";
+    mark.style.left=visibleSpan?(r.time-s.start)/visibleSpan*100+"%":"0";
     button.append(mark);
   }
   return button;
@@ -188,10 +212,11 @@ function lane(s:Session,start:number,width:number) {
   row.setAttribute("aria-expanded",String(expanded===s.id));
   row.onclick=()=>{expanded=expanded===s.id?null:s.id;draw();};
   const name=make("span",undefined,"session-name"), track=make("span",undefined,"session-track");
-  name.append(make("strong",(s.parents.length?"↳ ":"")+label(s.id)),make("small",s.models.join(", ")));
-  const band=make("span",undefined,"session-span");
+  name.append(make("strong",(s.before?"← ":"")+(s.parents.length?"↳ ":"")+label(s.id)+(s.after?" →":"")),make("small",s.models.join(", ")));
+  const band=make("span",undefined,"session-span"+continuation(s));
   band.style.left=(s.start-start)/width*100+"%";
-  band.style.width=s.span/width*100+"%";
+  band.style.width=(s.latest-s.start)/width*100+"%";
+  row.title=sessionTime(s);
   track.append(band);
   for(const r of s.requests) {
     const mark=make("span",undefined,"session-mark"+(r.failed?" failed":""));
@@ -201,10 +226,10 @@ function lane(s:Session,start:number,width:number) {
   }
   const cost=make("span",s.costUsd==null?"Unpriced":dollars(s.costUsd)+(s.unpriced?"*":""));
   cost.title=quantity(s.count-s.unpriced,"priced request")+" · "+quantity(s.unpriced,"unpriced request");
-  row.append(name,track,make("span",full(s.count)),make("span",compact(s.tokens)),cost,make("span",s.count===1?"—":duration(s.span)));
+  row.append(name,track,make("span",full(s.count)),make("span",compact(s.tokens)),cost,make("span",s.span===0&&s.count===1?"—":duration(s.span)));
   if(expanded!==s.id)return [row];
   const detail=make("div",undefined,"session-detail");
-  detail.append(make("strong",clock(s.start)+" – "+clock(s.latest)+" "+zone()),
+  detail.append(make("strong",sessionTime(s)),
     make("span",s.models.join(", ")),make("span",full(s.tokens)+" tokens"),make("span",quantity(s.failures,"failure")));
   if(s.parents.length)detail.append(make("span","Parent · "+s.parents.map(label).join(", ")));
   return [row,detail];

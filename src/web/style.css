@@ -198,3 +198,6 @@ a { color: var(--primary); text-decoration: none; }
 #settings label { display: grid; gap: 5px; margin-top: 16px; font-size: 13px; }
 #settings p { margin: 14px 0; font-size: 12px; }
 #settings button { float: right; }
+
+.continues-before { border-left: 2px solid var(--ink); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.continues-after { border-right: 2px solid var(--ink); border-top-right-radius: 0; border-bottom-right-radius: 0; }

@@ -128,7 +128,7 @@ Requests with missing rates or token counts appear as **Unpriced** and are exclu
 ### Sessions
 
 Open **Sessions** to see the latest calendar day with recorded usage. Select an hour to zoom into its requests or a row to inspect models, failures, and parent sessions.
-Each bar counts distinct sessions with requests in that hour. Spans include idle gaps and cover only the selected period. Records without timestamps cannot be placed on the timeline. Requests without session IDs are counted separately.
+Each bar counts distinct sessions with requests in that hour. Sessions appear on days and hours with recorded requests. The compact timeline keeps sessions that cross midnight on the same row across days. Arrows mark sessions that extend beyond the selected period. Full span includes idle gaps between the first and last recorded requests across all days. Requests, tokens, failures, and costs cover only the selected period. Records without timestamps cannot be placed on the timeline. Requests without session IDs are counted separately.
 
 ### Account value
 

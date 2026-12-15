@@ -19,17 +19,17 @@
 <div id="s-hours"></div>
 </section>
 <div class="section-head session-tools"><div><h2 id="s-title"></h2><p class="muted" id="s-summary"></p></div>
-<div class="actions"><button id="s-all" hidden>Full day</button><select id="s-sort" aria-label="Sort sessions"><option value="latest">Latest activity</option><option value="start">First activity</option><option value="count">Most requests</option><option value="tokens">Most tokens</option><option value="span">Longest span</option></select></div></div>
+<div class="actions"><button id="s-all" hidden>Full day</button><select id="s-sort" aria-label="Sort sessions"><option value="latest">Latest activity</option><option value="start">First activity</option><option value="count">Most requests</option><option value="tokens">Most tokens</option><option value="span">Longest full span</option></select></div></div>
 <section class="panel compact-panel" id="s-compact-panel">
 <div class="section-head"><div><h2>Compact session timeline</h2><p class="section-note" id="s-packed-count"></p></div><div class="session-key"><span>Request</span><span>Child session</span><span>Failure</span></div></div>
 <div class="session-scroll"><div id="s-packed"></div></div>
-<p class="section-note">Sessions share a row when their spans fit without overlap. Select a session to see its details below.</p>
+<p class="section-note">Sessions crossing midnight keep the same row across days. Shorter sessions share the available space. Select a session to see its details below.</p>
 </section>
 <section class="panel">
 <div class="section-head"><h2>Session timeline</h2><div class="session-key"><span>Request</span><span>Child session</span><span>Failure</span></div></div>
 <div class="session-scroll" id="s-lanes"></div>
 </section>
-<p class="muted session-caption">Select a row for details. * Partial API token cost covers priced requests only. Span measures the time between the first and last request in view, including gaps. Each hour counts a session once if it had any requests. Session labels are shortened hashes.</p>
+<p class="muted session-caption">Select a row for details. * Partial API token cost covers priced requests only. Arrows mark sessions extending outside the view. Full span includes idle gaps between the first and last recorded requests across all days. Counts and costs cover only the selected period. Each hour counts a session once if it had any requests. Session labels are shortened hashes.</p>
 </section>
 <section id="usage-view">
 <div class="intro"><div><div class="eyebrow">Usage overview</div><h1>A clearer view of your usage.</h1><p class="muted">Token consumption by day, hour, and model.</p></div><span class="range" id="usage-range"></span></div>

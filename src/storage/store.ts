@@ -13,7 +13,10 @@ const digest = (raw: string) => new Bun.CryptoHasher("sha256").update(raw).diges
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const iso = (value?: string) => value ? new Date(value).toISOString() : undefined;
 
+type SessionBounds={first:number;last:number;row?:number};
+
 export class Store {
+  private sessionLayout?:{timeZone:string;bounds:Map<string,SessionBounds>};
   readonly db: Database;
   warnings: string[] = [];
   pricing?: Pricing;
@@ -33,6 +36,8 @@ export class Store {
         id INTEGER PRIMARY KEY, source TEXT NOT NULL, timestamp TEXT, model TEXT NOT NULL, provider TEXT NOT NULL,
         failed INTEGER NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS usage_time ON usage(timestamp);
+      CREATE INDEX IF NOT EXISTS usage_session_time ON usage(json_extract(data,'$.sessionId'),timestamp)
+        WHERE timestamp IS NOT NULL;
       CREATE INDEX IF NOT EXISTS usage_model ON usage(model);
       CREATE INDEX IF NOT EXISTS usage_provider ON usage(provider);
       CREATE TABLE IF NOT EXISTS quota (
@@ -121,6 +126,7 @@ export class Store {
       for (const row of points) insert.run(quotaSource, row.observedAt, row.authIndex, row.kind, row.scope, JSON.stringify(row));
       this.db.query("INSERT INTO sources(kind,name,digest) VALUES(?,?,?) ON CONFLICT(kind,name) DO UPDATE SET digest=excluded.digest").run(kind, name, hash);
     })();
+    if(kind==="usage")this.sessionLayout=undefined;
   }
   async save(kind: "usage" | "quota", raw: string) {
     const name = `${new Date().toISOString().replaceAll(":", "-")}-${crypto.randomUUID()}.json`;
@@ -159,6 +165,32 @@ export class Store {
     return { total: count.count, rows: rows.map(row => {const data=JSON.parse(row.data);return { id: row.id, ...data, cost:this.estimate(data) };}) };
   }
   private estimate(usage:Usage){return this.pricing?.estimate(usage)??{usd:null,snapshot:null,basis:null,reason:"Cost unavailable"};}
+  private sessionBounds(timeZone:string){
+    if(this.sessionLayout?.timeZone===timeZone)return this.sessionLayout.bounds;
+    // Assign once across history so day navigation and reload order cannot change rows.
+    const spans=this.db.query(`SELECT json_extract(data,'$.sessionId') AS session,
+      MIN(timestamp) AS first,MAX(timestamp) AS last FROM usage
+      WHERE timestamp IS NOT NULL AND json_extract(data,'$.sessionId') IS NOT NULL
+      GROUP BY json_extract(data,'$.sessionId') ORDER BY first,session`)
+      .all() as {session:string;first:string;last:string}[];
+    const date=(iso:string)=>timeZone==="UTC"?iso.slice(0,10):
+      Temporal.Instant.from(iso).toZonedDateTimeISO(timeZone).toPlainDate().toString();
+    const bounds=new Map<string,SessionBounds>(),occupiedThrough:string[]=[];
+    for(const {session,first,last} of spans){
+      const span:SessionBounds={first:Date.parse(first),last:Date.parse(last)};
+      bounds.set(session,span);
+      if(first===last)continue;
+      const start=date(first),end=date(last);
+      if(start===end)continue;
+      // At most one pinned session per row per calendar day. Short sessions
+      // can still use the remaining space before or after it in the browser.
+      const free=occupiedThrough.findIndex(day=>day<start);
+      span.row=free<0?occupiedThrough.length:free;
+      occupiedThrough[span.row]=end;
+    }
+    this.sessionLayout={timeZone,bounds};
+    return bounds;
+  }
   sessions(day?: string,timeZone="UTC") {
     const latest = this.db.query("SELECT MAX(timestamp) AS time FROM usage").get() as { time: string | null };
     const date=day??Temporal.Instant.from(latest.time??new Date().toISOString()).toZonedDateTimeISO(timeZone).toPlainDate().toString();
@@ -173,7 +205,12 @@ export class Store {
       if(!id||!timestamp)return [];
       return [{time:Date.parse(timestamp),id,parent:parentSessionId??null,failed,model,tokens,costUsd:this.estimate(usage).usd}];
     });
-    return { date, events, missing:rows.length-events.length };
+    const bounds:Record<string,SessionBounds>={};
+    if(events.length){
+      const layout=this.sessionBounds(timeZone);
+      for(const {id} of events)bounds[id]=layout.get(id)!;
+    }
+    return { date, events, bounds, missing:rows.length-events.length };
   }
   usageChoices() {
     const values = (column: string) => (this.db.query(`SELECT DISTINCT ${column} AS value FROM usage ORDER BY ${column}`).all() as { value: string }[]).map(row => row.value);
