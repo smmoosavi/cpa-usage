@@ -11,6 +11,7 @@ const usage=`Usage: cpa-usage [options]
 
 Options:
   -h, --help           Show this help and exit
+  --version            Show the build version and exit
   --collect[=BOOL]     Enable collection (default)
   --no-collect[=BOOL]  Disable collection for report-only mode
 
@@ -27,8 +28,9 @@ Environment:
 
 BOOL accepts true, false, 1, or 0. --no-collect=false enables collection.
 CLI flags override the environment; the last collection flag wins.`;
-export async function runApp(assets:Assets){
+export async function runApp(assets:Assets,version:string){
   const args=process.argv.slice(2);
+  if(args[0]==="--version"){logger.raw(version);return;}
   if(args.includes("--help")||args.includes("-h")){logger.info(args[0]==="service"?serviceUsage:args[0]==="compose"?composeUsage:usage);return;}
   if(args[0]==="compose"){
     try{process.exitCode=await runCompose(args.slice(1));}

@@ -1,3 +1,4 @@
+import { version } from "./version";
 import { logger } from "../src/logger";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -7,7 +8,7 @@ export async function buildArtifact(destination=join(root,"cpa-usage")){
   const temporary=await mkdtemp(join(root,".cpa-build-"));
   try{
     const assets=await buildAssets(true),entry=join(temporary,"entry.ts");
-    await Bun.write(entry,`import {runApp} from "../src/main"; await runApp(${JSON.stringify(assets)});`);
+    await Bun.write(entry,`import {runApp} from "../src/main"; await runApp(${JSON.stringify(assets)},${JSON.stringify(version)});`);
     const result=await Bun.build({entrypoints:[entry],target:"bun",packages:"bundle",minify:true});
     if(!result.success)throw new AggregateError(result.logs,"Server build failed");
     if(result.outputs.length!==1)throw new Error("Expected one JavaScript artifact");

@@ -3,7 +3,16 @@ import {chmod,mkdir,mkdtemp,readdir,rm,symlink} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {buildArtifact} from "../scripts/build";
+import {buildVersion,version} from "../scripts/version";
 import {serviceUnit} from "../src/service";
+
+test("only GitHub Actions tag builds use the tag name",()=>{
+  const tag={GITHUB_REF_TYPE:"tag",GITHUB_REF_NAME:"v1.2.3-beta.1"};
+  expect(buildVersion({...tag,GITHUB_ACTIONS:"true"})).toBe(tag.GITHUB_REF_NAME);
+  const local=buildVersion(tag);
+  expect(local).toMatch(/^dev-[a-f0-9]+$/);
+  expect(buildVersion({GITHUB_ACTIONS:"true",GITHUB_REF_TYPE:"branch",GITHUB_REF_NAME:"main"})).toBe(local);
+});
 
 test("single-file artifact runs with only Bun, data, and .env; serves embedded UI and shuts down cleanly",async()=>{
   const root=await mkdtemp(join(tmpdir(),"cpa-artifact-"));let child:ReturnType<typeof Bun.spawn>|null=null;
@@ -16,7 +25,11 @@ test("single-file artifact runs with only Bun, data, and .env; serves embedded U
   }});
   const reserve=Bun.serve({hostname:"127.0.0.1",port:0,fetch(){return new Response();}}),port=reserve.port!;reserve.stop(true);
   try{
-    await buildArtifact(join(root,"cpa-usage"));
+    const artifact=await buildArtifact(join(root,"cpa-usage"));
+    const result=Bun.spawnSync([artifact,"--version"],{cwd:root,env:{PATH:process.env.PATH,PORT:"invalid",LOG_LEVEL:"error"}});
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toBe(version+"\n");
+    expect(result.stderr.toString()).toBe("");
     await Bun.write(join(root,".env"),`PRICING=false\nPORT=${port}\nCPA_MANAGEMENT_URL=${upstream.url.href.replace(/\/$/,"")}\nMANAGEMENT_PASSWORD=artifact-password\nCPA_USAGE_INTERVAL_MS=20\n`);
     await Bun.write(join(root,"data","usage","history.json"),'[{"model":"legacy","api_key":"NEVER_EXPOSE","tokens":{"total_tokens":3}}]');
     expect((await readdir(root)).sort()).toEqual([".env","cpa-usage","data"]);
@@ -25,7 +38,9 @@ test("single-file artifact runs with only Bun, data, and .env; serves embedded U
     const deadline=Date.now()+10000;let summary:any;
     while(Date.now()<deadline){try{summary=await(await fetch(base+"/api/usage/summary")).json();if(summary.totals.requests>=2)break;}catch{}await Bun.sleep(20);}
     expect(summary?.totals).toMatchObject({requests:2,total:10});
-    expect(await(await fetch(base+"/usage")).text()).toContain('src="/app.js"');
+    const html=await(await fetch(base+"/usage")).text();
+    expect(html).toContain('src="/app.js"');
+    expect(html).toContain("CPA usage "+Bun.escapeHTML(version));
     expect((await fetch(base+"/quota")).status).toBe(200);
     expect((await fetch(base+"/app.css")).headers.get("content-type")).toContain("text/css");
     expect(await(await fetch(base+"/app.js")).text()).toContain("api/usage/summary");

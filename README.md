@@ -44,6 +44,8 @@ Open [http://localhost:41053](http://localhost:41053). Press Ctrl+C to stop.
 
 Edit `.env` and restart the app. See [example settings](.env.example). Run `bun ./cpa-usage --help` for command-line options.
 
+Run `bun ./cpa-usage --version` to print the version shown in the report footer. GitHub Actions tag builds use the tag name. All other builds use `dev-<short-hash>` from the checked-out Git commit.
+
 ### Collection
 
 By default, the app collects usage continuously and checks quotas at startup and every 10 minutes.
