@@ -1,3 +1,4 @@
+import {hourZone,local,midnight,nextHour,zone} from "./calendar";
 import {numberAxis} from "./chart-axes";
 import type { Store } from "../storage/store";
 import { dollars } from "./usage";
@@ -7,7 +8,6 @@ type Day = ReturnType<Store["sessions"]>;
 type Event = Day["events"][number];
 const hour = 3600000;
 const quantity = (n:number, noun:string) => full(n)+" "+noun+(n===1?"":"s");
-const pad = (n:number) => String(n).padStart(2,"0");
 const clock = (time:number) => instant(time).slice(11);
 const label = (id:string) => "#"+id.slice(0,8);
 
@@ -51,7 +51,13 @@ function duration(ms:number) {
 }
 
 let selected:number|null=null, expanded:string|null=null, date:string|undefined, data:Day|undefined;
-export const sessionQuery=()=>date?"?date="+date:"";
+let renderedZone="";
+export function sessionQuery(){
+  const params=new URLSearchParams();
+  if(date)params.set("date",date);
+  if(local)params.set("timeZone",zone());
+  return params.size?"?"+params:"";
+}
 export function bindSessions(refresh:()=>void) {
   if(typeof ResizeObserver!=="undefined"){
     let pixels=0;
@@ -81,33 +87,43 @@ function zoom(index:number|null) {
   $("s-lanes").scrollTop=0;
 }
 export function renderSessions(day:Day) {
-  if(day.date!==data?.date) {selected=null;expanded=null;}
+  if(day.date!==data?.date||renderedZone!==zone()) {selected=null;expanded=null;}
+  renderedZone=zone();
   data=day;
   if($("s-date").value!==day.date) $("s-date").value=day.date;
   draw();
 }
 
 function draw() {
-  if(!data)return;
-  const {events,date,missing}=data, midnight=Date.parse(date);
-  const buckets=Array.from({length:24},()=>new Set<string>());
-  for(const e of events)buckets[Math.floor((e.time-midnight)/hour)].add(e.id);
+  if(!data||renderedZone!==zone())return;
+  const {events,date,missing}=data, first=midnight(date),end=midnight(date,1);
+  const starts:number[]=[];
+  for(let t=first;t<end;t=nextHour(t))starts.push(t);
+  const buckets=starts.map(()=>new Set<string>());
+  let index=0;
+  for(const event of events){
+    while(index+1<starts.length&&event.time>=starts[index+1])index++;
+    buckets[index]?.add(event.id);
+  }
+  $("s-hours").style.gridTemplateColumns="repeat("+buckets.length+",1fr)";
   const counts=buckets.map(b=>b.size), peak=numberAxis(Math.max(...counts)).max;
   $("s-coverage").textContent=quantity(new Set(events.map(e=>e.id)).size,"session")+" · "+quantity(events.length,"request")+
     (missing?" · "+full(missing)+" excluded without a session ID":"");
-  updateChart("s-hours",JSON.stringify([counts,selected]),()=>counts.map((count,i)=>{
+  updateChart("s-hours",JSON.stringify([date,counts,selected]),()=>counts.map((count,i)=>{
     const button=make("button"), bar=make("span",undefined,"session-bar");
     button.dataset.focusKey=String(i);
-    button.title=pad(i)+":00 UTC · "+quantity(count,"session");
+    const time=starts[i];
+    button.title=clock(time).slice(0,5)+" "+hourZone(time)+" · "+quantity(count,"session");
     button.setAttribute("aria-label",button.title);
     button.setAttribute("aria-pressed",String(i===selected));
     button.onclick=()=>zoom(selected===i?null:i);
     bar.style.height=count?"max(3px, "+count/peak*96+"px)":"2px";
     if(!count)bar.classList.add("zero");
-    button.append(make("strong",count?compact(count):""),bar,make("span",pad(i)));
+    button.append(make("strong",count?compact(count):""),bar,make("span",clock(time).slice(0,2)));
     return button;
   }));
-  const start=midnight+(selected??0)*hour, width=selected===null?24*hour:hour;
+  const start=selected===null?first:starts[selected];
+  const width=selected===null?end-first:(starts[selected+1]??end)-start;
   const visible=events.filter(e=>e.time>=start&&e.time<start+width);
   const sessions=groupSessions(visible);
   $("s-compact-panel").hidden=!sessions.length;
@@ -126,7 +142,7 @@ function draw() {
   const sort=$("s-sort").value as "start"|"latest"|"count"|"tokens"|"span";
   sessions.sort((a,b)=>sort==="start"?a.start-b.start:b[sort]-a[sort]||b.latest-a.latest);
   $("s-all").hidden=selected===null;
-  $("s-title").textContent=selected===null?"Full day · UTC":pad(selected)+":00 – "+pad(selected+1)+":00 UTC";
+  $("s-title").textContent=selected===null?"Full day · "+zone():clock(start).slice(0,5)+" – "+clock(start+width-1).slice(0,5)+" "+hourZone(start);
   $("s-summary").textContent=quantity(sessions.length,"session")+" · "+quantity(visible.length,"request")+" · "+
     compact(sessions.reduce((sum,s)=>sum+s.tokens,0))+" tokens · "+quantity(visible.filter(r=>r.failed).length,"failure");
   updateChart("s-lanes",JSON.stringify([start,width,sort,expanded,visible]),()=>{
@@ -148,7 +164,7 @@ function packedSession(s:Session,start:number,width:number) {
   button.dataset.focusKey=s.id;
   button.style.left=(s.start-start)/width*100+"%";
   button.style.width=s.span/width*100+"%";
-  button.title=[label(s.id),s.models.join(", "),clock(s.start)+" – "+clock(s.latest)+" UTC",
+  button.title=[label(s.id),s.models.join(", "),clock(s.start)+" – "+clock(s.latest)+" "+zone(),
     quantity(s.count,"request"),quantity(s.failures,"failure"),full(s.tokens)+" tokens"].join(" · ");
   button.setAttribute("aria-label",button.title);
   button.onclick=()=>{
@@ -188,7 +204,7 @@ function lane(s:Session,start:number,width:number) {
   row.append(name,track,make("span",full(s.count)),make("span",compact(s.tokens)),cost,make("span",s.count===1?"—":duration(s.span)));
   if(expanded!==s.id)return [row];
   const detail=make("div",undefined,"session-detail");
-  detail.append(make("strong",clock(s.start)+" – "+clock(s.latest)+" UTC"),
+  detail.append(make("strong",clock(s.start)+" – "+clock(s.latest)+" "+zone()),
     make("span",s.models.join(", ")),make("span",full(s.tokens)+" tokens"),make("span",quantity(s.failures,"failure")));
   if(s.parents.length)detail.append(make("span","Parent · "+s.parents.map(label).join(", ")));
   return [row,detail];

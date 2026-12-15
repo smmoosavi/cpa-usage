@@ -1,3 +1,4 @@
+import {zone} from "./calendar";
 import {reportAxis} from "./chart-axes";
 import {$,make,full,instant,cards,options,updateChart,reportOrder} from "./shared";
 import {quotaChart,windowsFor} from "./quota-chart";
@@ -36,5 +37,5 @@ export function renderQuota(data:any,choices:any,from=-Infinity,to=Infinity){
     });
   }
   if(!count){const tr=make("tr"),td=make("td","No active windows observed.","no-results");td.colSpan=9;tr.append(td);$("windows").append(tr);}
-  const latest=points.at(-1);cards("quota-cards",[["Accounts",full(new Set(points.map((point:any)=>point.authIndex)).size)],["Active windows",full(count)],["Quota observations",full(points.length)],["Last observation",latest?instant(latest.observedAt)+" UTC":"—"]]);
+  const latest=points.at(-1);cards("quota-cards",[["Accounts",full(new Set(points.map((point:any)=>point.authIndex)).size)],["Active windows",full(count)],["Quota observations",full(points.length)],["Last observation",latest?instant(latest.observedAt)+" "+zone():"—"]]);
 }

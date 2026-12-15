@@ -1,3 +1,4 @@
+import {wall,absolute,weekStart,calendarISO} from "./calendar";
 import {svgNode} from "./shared";
 
 export function numberAxis(maximum:number){
@@ -21,6 +22,11 @@ const intervals=[
 ];
 
 export function timeAxis(first:number,last:number){
+  const offset=wall(first)-first;
+  // Sub-day ticks advance in elapsed time, including across a repeated hour.
+  const calendar=last-first>=3*day;
+  first+=offset;
+  last=calendar?wall(last):last+offset;
   const target=Math.max(1,last-first)/4;
   const ticks:number[]=[];
   if(target>21*day){
@@ -37,12 +43,12 @@ export function timeAxis(first:number,last:number){
     }while(ticks.at(-1)!<last);
   }else{
     const step=intervals.reduce((a,b)=>Math.abs(a-target)<Math.abs(b-target)?a:b);
-    const origin=step>=week?4*day:0; // Monday after the Unix epoch
+    const origin=step>=week?((weekStart+3)%7)*day:0; // The Unix epoch was a Thursday.
     const start=origin+Math.floor((first-origin)/step)*step;
     const count=Math.ceil((last-start)/step);
     for(let i=0;i<=count;i++)ticks.push(start+i*step);
   }
-  return ticks;
+  return ticks.map(t=>calendar?absolute(t):t-offset);
 }
 
 // Include observations outside active windows, such as idle quota readings.
@@ -67,7 +73,7 @@ export function reportAxis(windows:{start:number;end:number;effectiveEnd?:number
   const ticks=[start,...aligned.filter(t=>t>start+margin&&t<end-margin),end];
   const left=90,right=976;
   const x=(time:number)=>left+(time-start)/(end-start)*(right-left);
-  return {ticks,left,right,x,start,end,step:aligned[1]-aligned[0],through:end===to&&end%day===0};
+  return {ticks,left,right,x,start,end,step:aligned[1]-aligned[0],through:end===to&&wall(end)%day===0};
 }
 
 export type ReportAxis=ReturnType<typeof reportAxis>;
@@ -75,7 +81,7 @@ export type ReportAxis=ReturnType<typeof reportAxis>;
 export function drawTimeAxis(svg:SVGElement,{ticks,x,start,end,step,through}:ReportAxis){
   for(const time of ticks){
     const lastDay=through&&time===end;
-    const iso=new Date(lastDay?time-1:time).toISOString();
+    const iso=calendarISO(lastDay?time-1:time);
     let label:string;
     if(step>=28*day)label=iso.slice(0,time===start||time===end?10:7);
     else if(step>=day&&!lastDay)label=iso.slice(5,10);

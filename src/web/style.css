@@ -132,7 +132,7 @@ a { color: var(--primary); text-decoration: none; }
 .value-chart-note { padding: 0 20px 16px; font-size: 11px; }
 #value-charts g:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 
-.topbar, .brand, .tabs, .session-date { flex-wrap: wrap; }
+.topbar, .topbar .actions, .brand, .tabs, .session-date { flex-wrap: wrap; }
 .session-date, .session-tools { font-size: 12px; }
 .session-overview { overflow-x: auto; }
 #s-hours { display: grid; grid-template-columns: repeat(24,1fr); min-width: 660px; padding: 0 16px 14px; }
@@ -192,3 +192,9 @@ a { color: var(--primary); text-decoration: none; }
 .range-arrows button:first-child { border-radius: 8px 0 0 8px; }
 .range-arrows button:last-child { border-radius: 0 8px 8px 0; margin-left: -1px; }
 .range-detail { flex-basis: 100%; color: var(--muted); font: 11px var(--font-mono); }
+
+#settings { width: min(340px, 94vw); padding: 22px; background: var(--card); color: var(--foreground); border: 1px solid var(--border); border-radius: var(--radius); }
+#settings::backdrop { background: rgb(0 0 0 / 30%); }
+#settings label { display: grid; gap: 5px; margin-top: 16px; font-size: 13px; }
+#settings p { margin: 14px 0; font-size: 12px; }
+#settings button { float: right; }

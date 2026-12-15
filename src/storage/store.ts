@@ -19,6 +19,11 @@ export class Store {
   pricing?: Pricing;
   constructor(readonly directory: string) {
     this.db = new Database(join(directory, "index.sqlite"), { create: true, strict: true });
+    // Group local hours by their actual start instant to keep repeated DST hours distinct.
+    this.db.function("calendar_day",(time:string,zone:string)=>
+      Temporal.Instant.from(time).toZonedDateTimeISO(zone).toPlainDate().toString());
+    this.db.function("calendar_hour",(time:string,zone:string)=>
+      Temporal.Instant.from(time).toZonedDateTimeISO(zone).round({smallestUnit:"hour",roundingMode:"floor"}).toInstant().toString());
     this.db.function("estimate_cost", (data:string)=>JSON.stringify(this.estimate(JSON.parse(data))));
     this.db.exec(`
       PRAGMA journal_mode = WAL;
@@ -135,13 +140,17 @@ export class Store {
     if (filter.search) { clauses.push("(instr(lower(model),lower(?))>0 OR instr(lower(provider),lower(?))>0)"); params.push(filter.search, filter.search); }
     return { sql: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", params };
   }
-  summary(filter: UsageFilter = {}) {
+  summary(filter: UsageFilter = {},timeZone="UTC") {
     const { sql, params } = this.usageWhere(filter);
     const sums = `COUNT(*) AS requests, COALESCE(SUM(failed),0) AS failures, ${tokenFields.map(key => `COALESCE(SUM(json_extract(data,'$.${key}')),0) AS ${key}`).join(",")}, AVG(json_extract(data,'$.latency')) AS averageLatencyMs, AVG(json_extract(data,'$.ttft')) AS averageTtftMs, SUM(json_extract(cost,'$.usd')) AS costUsd, COUNT(json_extract(cost,'$.usd')) AS pricedRequests, COUNT(*)-COUNT(json_extract(cost,'$.usd')) AS unpricedRequests, COALESCE(SUM(CASE WHEN json_extract(cost,'$.usd') IS NOT NULL AND json_extract(cost,'$.basis')='earliest' THEN 1 ELSE 0 END),0) AS assumedPriceRequests`;
     const source=`WITH priced AS MATERIALIZED (SELECT *,estimate_cost(data) AS cost FROM usage ${sql})`;
     const totals = this.db.query(`${source} SELECT ${sums} FROM priced`).get(...params);
-    const group = (expression: string) => Object.fromEntries((this.db.query(`${source} SELECT ${expression} AS name,${sums} FROM priced GROUP BY name ORDER BY name`).all(...params) as Record<string, any>[]).map(({ name, ...values }) => [name, values]));
-    return { totals, byDay: group("COALESCE(substr(timestamp,1,10),'Unknown')"), byHour: group("CASE WHEN timestamp IS NULL THEN 'Unknown' ELSE substr(timestamp,1,13)||':00:00Z' END"), byModel: group("model"), byProvider: group("provider") };
+    const group = (expression: string,...args:string[]) => Object.fromEntries((this.db.query(`${source} SELECT ${expression} AS name,${sums} FROM priced GROUP BY name ORDER BY name`).all(...params,...args) as Record<string, any>[]).map(({ name, ...values }) => [name, values]));
+    const byDay=timeZone==="UTC"?group("COALESCE(substr(timestamp,1,10),'Unknown')"):
+      group("CASE WHEN timestamp IS NULL THEN 'Unknown' ELSE calendar_day(timestamp,?) END",timeZone);
+    const byHour=timeZone==="UTC"?group("CASE WHEN timestamp IS NULL THEN 'Unknown' ELSE substr(timestamp,1,13)||':00:00Z' END"):
+      group("CASE WHEN timestamp IS NULL THEN 'Unknown' ELSE calendar_hour(timestamp,?) END",timeZone);
+    return { totals, byDay, byHour, byModel: group("model"), byProvider: group("provider") };
   }
   requests(filter: UsageFilter = {}, limit = 50, offset = 0) {
     const { sql, params } = this.usageWhere(filter);
@@ -150,13 +159,14 @@ export class Store {
     return { total: count.count, rows: rows.map(row => {const data=JSON.parse(row.data);return { id: row.id, ...data, cost:this.estimate(data) };}) };
   }
   private estimate(usage:Usage){return this.pricing?.estimate(usage)??{usd:null,snapshot:null,basis:null,reason:"Cost unavailable"};}
-  sessions(day?: string) {
+  sessions(day?: string,timeZone="UTC") {
     const latest = this.db.query("SELECT MAX(timestamp) AS time FROM usage").get() as { time: string | null };
-    const date = day ?? (latest.time ?? new Date().toISOString()).slice(0,10);
-    const start = new Date(date+"T00:00:00Z");
-    const end = new Date(start.getTime()+86400000);
+    const date=day??Temporal.Instant.from(latest.time??new Date().toISOString()).toZonedDateTimeISO(timeZone).toPlainDate().toString();
+    const calendarDay=Temporal.PlainDate.from(date);
+    const start=calendarDay.toZonedDateTime(timeZone);
+    const end=calendarDay.add({days:1}).toZonedDateTime(timeZone);
     const rows = this.db.query(`SELECT data FROM usage WHERE timestamp>=? AND timestamp<? ORDER BY timestamp,id`)
-      .all(start.toISOString(),end.toISOString()) as {data:string}[];
+      .all(new Date(start.epochMilliseconds).toISOString(),new Date(end.epochMilliseconds).toISOString()) as {data:string}[];
     const events = rows.flatMap(({data})=>{
       const usage:Usage=JSON.parse(data);
       const {timestamp,sessionId:id,parentSessionId,failed,model,total:tokens}=usage;

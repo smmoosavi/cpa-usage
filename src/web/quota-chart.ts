@@ -1,3 +1,4 @@
+import {zone} from "./calendar";
 import {type ReportAxis,drawTimeAxis} from "./chart-axes";
 import {make,svgNode,full,instant} from "./shared";
 import {windowsFor} from "./quota-windows";
@@ -5,7 +6,7 @@ export {windowsFor};
 export function canConnect(previous:any,point:any){return !!previous&&point.remainingPercent!==null&&previous.remainingPercent!==null&&Date.parse(point.observedAt)-Date.parse(previous.observedAt)<=1.5*Math.max(point.intervalMs,previous.intervalMs)&&Date.parse(point.startAt)<=Date.parse(previous.endAt);}
 export function quotaChart(points:any[],title:string,windows:ReturnType<typeof windowsFor>,axis:ReportAxis) {
   const panel=make('section',undefined,'panel quota-panel'),head=make('div',undefined,'section-head');
-  head.append(make('h2',title,'window-title'),make('span',points.length+' observations · UTC','section-note'));panel.append(head);
+  head.append(make('h2',title,'window-title'),make('span',points.length+' observations · '+zone(),'section-note'));panel.append(head);
   const wrap=make('div',undefined,'quota-chart'),svg=svgNode('svg',{viewBox:'0 0 1000 300',role:'img','aria-label':title+' remaining quota history'});
   const {left,right,x}=axis,top=18,bottom=254;
   drawTimeAxis(svg,axis);
@@ -25,7 +26,7 @@ export function quotaChart(points:any[],title:string,windows:ReturnType<typeof w
   let previous=null;
   for(const point of points){const time=Date.parse(point.observedAt),remaining=point.remainingPercent;if(remaining===null){previous=null;continue;}
     if(canConnect(previous,point)){svg.append(svgNode('line',{x1:x(Date.parse(previous.observedAt)),y1:y(previous.remainingPercent),x2:x(time),y2:y(remaining),stroke:'var(--chart-1)','stroke-width':2.5}));}
-    const dot=svgNode('circle',{cx:x(time),cy:y(remaining),r:3,fill:'var(--chart-1)',tabindex:0});dot.dataset.focusKey=JSON.stringify([point.source,point.authIndex,point.scope,point.durationSeconds,point.endAt,point.observedAt]);dot.append(svgNode('title',{},instant(time)+' UTC · '+remaining.toFixed(1)+'% remaining · resets '+(point.resetEstimated?'≈ ':'')+instant(point.endAt)+' · '+(point.source==='response-header'?'Response headers':'Quota API')));svg.append(dot);previous=point;
+    const dot=svgNode('circle',{cx:x(time),cy:y(remaining),r:3,fill:'var(--chart-1)',tabindex:0});dot.dataset.focusKey=JSON.stringify([point.source,point.authIndex,point.scope,point.durationSeconds,point.endAt,point.observedAt]);dot.append(svgNode('title',{},instant(time)+' '+zone()+' · '+remaining.toFixed(1)+'% remaining · resets '+(point.resetEstimated?'≈ ':'')+instant(point.endAt)+' · '+(point.source==='response-header'?'Response headers':'Quota API')));svg.append(dot);previous=point;
   }
   wrap.append(svg);panel.append(wrap);return panel;
 }

@@ -92,3 +92,21 @@ test("compact rows reuse free space and separate overlapping spans and adjacent 
   expect(rows.map(row=>row.map(s=>s.id))).toEqual([["a","f"],["b","d","e"],["c"]]);
   expect(packSessions([],8)).toEqual([]);
 });
+
+test("session API selects the latest local day and respects short and long DST days",async()=>{
+  const directory=await mkdtemp(join(tmpdir(),"cpa-session-zone-"));
+  const store=await Store.open(directory);
+  try{
+    const times=["2026-03-08T04:59Z","2026-03-08T05:00Z","2026-03-09T03:59Z","2026-03-09T04:00Z",
+      "2026-11-01T04:00Z","2026-11-02T04:59Z"];
+    await store.save("usage",JSON.stringify(times.map(timestamp=>({timestamp,model:"test",session_id:"one",tokens:{total_tokens:1}}))));
+    const handle=createHandler(store,{} as any);
+    const get=(query:string)=>handle(new Request("http://localhost/api/usage/sessions?timeZone="+query));
+    expect(get("Bad/Zone").status).toBe(400);
+    const spring=await get("America/New_York&date=2026-03-08").json();
+    expect(spring.events.map((e:any)=>e.time)).toEqual(times.slice(1,3).map(Date.parse));
+    const fall=await get("America/New_York").json();
+    expect(fall.date).toBe("2026-11-01");
+    expect(fall.events.map((e:any)=>e.time)).toEqual(times.slice(4).map(Date.parse));
+  }finally{store.close();await rm(directory,{recursive:true,force:true});}
+});

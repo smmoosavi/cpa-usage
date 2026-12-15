@@ -1,3 +1,4 @@
+import {bindCalendar,instant,local,zone} from "./calendar";
 import {bindRange} from "./date-range";
 import {renderSessions,bindSessions,sessionQuery} from "./sessions";
 import {$,make} from "./shared";
@@ -7,7 +8,7 @@ import {renderValue} from "./value";
 
 let offset=0,revision=0,refreshing=false,controller:AbortController|null=null;
 const view=()=>location.pathname==="/sessions"?"sessions":location.pathname==="/value"?"value":location.pathname==="/quota"?"quota":"usage";
-const time=(value:string|null)=>value?new Date(value).toLocaleString():"Not yet";
+const time=(value:string|null)=>value?instant(value)+" "+zone():"Not yet";
 function health(label:string,state:any){
   const enabled=state.enabled!==false;
   const node=make("div",undefined,"health"+(enabled&&(state.stale||state.lastError)?" warning":""));
@@ -40,6 +41,7 @@ async function refresh(){
   try{
     if(view()==="usage"){
       const filter=query(),requests=new URLSearchParams(filter);requests.set("limit","50");requests.set("offset",String(offset));
+      if(local)filter.set("timeZone",zone());
       const [summary,rows,status]=await Promise.all([json("/api/usage/summary?"+filter,signal),json("/api/usage/requests?"+requests,signal),json("/api/status",signal)]);
       if(current!==revision)return;
       if(offset>0&&offset>=rows.total){offset=Math.max(0,Math.floor((rows.total-1)/50)*50);void refresh();return;}
@@ -81,7 +83,7 @@ async function refresh(){
       const [history,choices,status]=await Promise.all([json("/api/quota/history?"+filter,signal),json("/api/quota/accounts",signal),json("/api/status",signal)]);
       if(current!==revision)return;renderQuota(history,choices,from,to);renderStatus(status);
     }
-    $("message").hidden=true;$("updated").textContent="Updated "+new Date().toLocaleTimeString();
+    $("message").hidden=true;$("updated").textContent="Updated "+instant(Date.now()).slice(11)+" "+zone();
   }catch(error){if(current!==revision||signal.aborted)return;$("message").hidden=false;$("message").textContent=(error instanceof Error?error.message:"Refresh failed")+". Retrying automatically; previous data remains visible.";$("updated").textContent="Unable to refresh";}
   finally{if(current===revision)refreshing=false;}
 }
@@ -92,6 +94,7 @@ bindSessions(refresh);
 const usageRange=bindRange("",()=>{offset=0;void refresh();});
 const quotaRange=bindRange("q-",refresh);
 const valueRange=bindRange("v-",refresh);
+bindCalendar(()=>{offset=0;void refresh();});
 for(const id of ["model","provider","status"])$(id).onchange=()=>{offset=0;void refresh();};
 for(const id of ["q-account","q-kind","q-scope"])$(id).onchange=()=>void refresh();
 for(const id of ["v-account","v-kind"])$(id).onchange=()=>void refresh();

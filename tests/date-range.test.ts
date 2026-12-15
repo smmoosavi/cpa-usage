@@ -23,7 +23,7 @@ test("range buttons send exact intervals, roll on refresh and preserve length wh
   const nodes=new Map<string,any>();
   const get=(id:string)=>{if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);};
   let now=Date.parse("2024-03-03T19:45:00Z");
-  let query=new URLSearchParams();
+  let query=new URLSearchParams(),summary=new URLSearchParams();
   const storage=new Map<string,string>();
   const script=new Script(assets["/app.js"].body);
   function load(){
@@ -32,7 +32,11 @@ test("range buttons send exact intervals, roll on refresh and preserve length wh
       document:{getElementById:get,createElement:element,documentElement:{dataset:{}}},location:{pathname:"/usage"},window:{addEventListener(){}},
       localStorage:{getItem:(key:string)=>storage.get(key),setItem:(key:string,value:string)=>storage.set(key,value)},matchMedia:()=>({matches:false}),URLSearchParams,AbortController,
       Date:class extends Date {static now(){return now;}},setInterval(){},
-      fetch(path:string){if(path.includes("/usage/requests"))query=new URLSearchParams(path.split("?")[1]);return new Promise(()=>{});},
+      fetch(path:string){
+        if(path.includes("/usage/requests"))query=new URLSearchParams(path.split("?")[1]);
+        if(path.includes("/usage/summary"))summary=new URLSearchParams(path.split("?")[1]);
+        return new Promise(()=>{});
+      },
     });
   }
   load();
@@ -79,4 +83,25 @@ test("range buttons send exact intervals, roll on refresh and preserve length wh
   expect(get("ranges").children[0].children[1].disabled).toBe(true);
   get("usage-reset").onclick();
   expect(bounds()).toEqual([Date.parse("2024-02-27"),Date.parse("2024-03-05")]);
+
+  now=Date.parse("2024-03-10T12:00Z");
+  get("ranges").children.find((node:any)=>node.textContent==="This week").onclick();
+  expect(bounds()).toEqual([Date.parse("2024-03-04"),Date.parse("2024-03-11")]);
+  get("week-start").value="6";get("week-start").onchange();
+  expect(bounds()).toEqual([Date.parse("2024-03-09"),Date.parse("2024-03-16")]);
+  get("time-mode").value="local";get("time-mode").onchange();
+  const localWeek=[new Date(2024,2,9).getTime(),new Date(2024,2,16).getTime()];
+  expect(bounds()).toEqual(localWeek);
+  expect(summary.get("timeZone")).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  load();
+  expect(get("week-start").value).toBe("6");
+  expect(get("time-mode").value).toBe("local");
+  expect(bounds()).toEqual(localWeek);
+  get("ranges").children.find((node:any)=>node.textContent==="Today").onclick();
+  expect(bounds()).toEqual([new Date(2024,2,10).getTime(),new Date(2024,2,11).getTime()]);
+  get("ranges").children[0].children[1].onclick();
+  expect(bounds()).toEqual([new Date(2024,2,11).getTime(),new Date(2024,2,12).getTime()]);
+  get("time-mode").value="utc";get("time-mode").onchange();
+  expect(bounds()).toEqual([Date.parse("2024-03-11"),Date.parse("2024-03-12")]);
+  expect(summary.has("timeZone")).toBe(false);
 });

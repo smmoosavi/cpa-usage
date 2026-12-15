@@ -107,6 +107,12 @@ To view a backup, point `DATA_DIR` at the copy and run with `--no-collect`.
 - [Docker Compose](docs/docker.md) covers bind mounts and connecting to CPA in another container.
 - [systemd](docs/systemd.md) covers installing the user service, viewing logs, and collecting after logout.
 
+## Report settings
+
+Open **Settings** to choose UTC or your browser’s local time zone and the first day of the week. The defaults are UTC and Monday. This browser remembers both choices.
+
+The time zone controls timestamps, calendar ranges, usage totals by day and hour, and session days. **Last 24h** always covers 24 elapsed hours, even when the clocks change. The week setting controls **This week**, **Last week**, and weekly chart ticks. Neither setting changes the provider’s quota reset schedule or saved records.
+
 ## How estimates work
 
 ### API cost
@@ -119,7 +125,7 @@ Requests with missing rates or token counts appear as **Unpriced** and are exclu
 
 ### Sessions
 
-Open **Sessions** to see the latest UTC day with recorded usage. Select an hour to zoom into its requests or a row to inspect models, failures, and parent sessions.
+Open **Sessions** to see the latest calendar day with recorded usage. Select an hour to zoom into its requests or a row to inspect models, failures, and parent sessions.
 Each bar counts distinct sessions with requests in that hour. Spans include idle gaps and cover only the selected period. Records without timestamps cannot be placed on the timeline. Requests without session IDs are counted separately.
 
 ### Account value

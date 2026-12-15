@@ -1,3 +1,4 @@
+import {zone} from "./calendar";
 import {reportAxis,drawTimeAxis,numberAxis} from "./chart-axes";
 import type {WindowValue} from "./value";
 import {make,svgNode,instant} from "./shared";
@@ -6,7 +7,7 @@ export function valueChart(rows:WindowValue[],axis=reportAxis(rows)){
   const ordered=[...rows].sort((a,b)=>a.start-b.start),latest=ordered.at(-1)!;
   const title=latest.name+" · "+latest.kind;
   const panel=make("section",undefined,"panel quota-panel"),head=make("div",undefined,"section-head");
-  head.append(make("h2",title,"window-title"),make("span","Full allowance value · USD · UTC","section-note"));panel.append(head);
+  head.append(make("h2",title,"window-title"),make("span","Full allowance value · USD · "+zone(),"section-note"));panel.append(head);
   const wrap=make("div",undefined,"quota-chart"),svg=svgNode("svg",{viewBox:"0 0 1000 300",role:"img","aria-label":title+" estimated allowance value over time"});
   const maximum=ordered.reduce((max,row)=>Math.max(max,row.usd??0,row.upperUsd??0),0);
   const {max:scale,ticks}=numberAxis(maximum);
@@ -25,14 +26,14 @@ export function valueChart(rows:WindowValue[],axis=reportAxis(rows)){
     const next=ordered[index+1];
     if(next&&end<next.start){
       const gap=shade(end,next.start);
-      gap.append(svgNode("title",{},instant(end)+" – "+instant(next.start)+" UTC · No active window observed"));
+      gap.append(svgNode("title",{},instant(end)+" – "+instant(next.start)+" "+zone()+" · No active window observed"));
       svg.append(gap);
     }
     const visibleStart=Math.max(row.start,axis.start),visibleEnd=Math.min(end,axis.end);
     if(visibleEnd<=visibleStart)return;
     const x1=x(visibleStart),x2=x(visibleEnd);
     const bounds=row.lowerUsd===null?"":" · Rounding bounds: "+money(row.lowerUsd)+" to "+(row.upperUsd===null?"no finite upper bound":money(row.upperUsd))+" (assumes nearest 1 pp)";
-    const label=instant(row.start)+" – "+instant(end)+" UTC · "+(row.usd===null?"Unestimated: "+row.reason:money(row.usd)+" full allowance"+bounds+" · "+money(row.cost)+" matched cost · "+row.consumed.toFixed(2)+" pp consumed");
+    const label=instant(row.start)+" – "+instant(end)+" "+zone()+" · "+(row.usd===null?"Unestimated: "+row.reason:money(row.usd)+" full allowance"+bounds+" · "+money(row.cost)+" matched cost · "+row.consumed.toFixed(2)+" pp consumed");
     const group=svgNode("g",{tabindex:0,role:"img","aria-label":label});
     group.dataset.focusKey=JSON.stringify([row.account,row.kind,row.start,row.end]);group.append(svgNode("title",{},label));
     if(row.usd===null){

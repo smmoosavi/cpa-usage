@@ -1,7 +1,8 @@
+import {zone,weekStart} from "./calendar";
 export const $=(id:string)=>document.getElementById(id) as any;
 export const full=(value:number)=>new Intl.NumberFormat(undefined,{maximumFractionDigits:0}).format(value);
 export const compact=(value:number)=>new Intl.NumberFormat(undefined,{notation:"compact",maximumFractionDigits:1}).format(value);
-export const instant=(value:string|number)=>new Date(value).toISOString().replace("T"," ").slice(0,19);
+export {instant} from "./calendar";
 export const seconds=(value:number|null)=>value===null?"—":`${(value/1000).toFixed(2)} s`;
 export const percent=(value:number)=>`${(value*100).toFixed(1)}%`;
 // Keep report charts stable as observations arrive: account, window length, scope.
@@ -23,6 +24,7 @@ export function cards(id:string,values:[string,string,string?][]){
 }
 const signatures=new WeakMap<Element,string>();
 export function updateChart(id:string,signature:string,build:()=>Node[]){
+  signature=zone()+"|"+weekStart+"|"+signature;
   const root=$(id);
   if(signatures.get(root)===signature)return;
   const focused=root.contains(document.activeElement)?(document.activeElement as HTMLElement)?.dataset.focusKey:undefined;

@@ -1,3 +1,4 @@
+import {absolute,calendarISO,instant,midnight,wall,weekStart,zone} from "./calendar";
 import {$,make} from "./shared";
 
 const day=86400000;
@@ -10,15 +11,20 @@ type Range={from:number;to:number};
 
 // The Through field is inclusive. Queries use an exclusive upper bound.
 export function presetRange(name:Preset,now:number):Range{
+  if(name==="Last 24 hours")return {from:now-day,to:now};
+  if(name==="All time")return {from:-Infinity,to:Infinity};
+  const {from,to}=calendarRange(name,wall(now));
+  return {from:absolute(from),to:absolute(to)};
+}
+
+function calendarRange(name:Exclude<Preset,"Last 24 hours"|"All time">,now:number){
   const date=new Date(now),today=Math.floor(now/day)*day;
-  const monday=today-((date.getUTCDay()+6)%7)*day;
+  const week=today-((date.getUTCDay()+7-weekStart)%7)*day;
   const month=(offset:number)=>Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+offset,1);
   switch(name){
-    case "Last 24 hours":return {from:now-day,to:now};
-    case "All time":return {from:-Infinity,to:Infinity};
     case "Yesterday":return {from:today-day,to:today};
-    case "This week":return {from:monday,to:monday+7*day};
-    case "Last week":return {from:monday-7*day,to:monday};
+    case "This week":return {from:week,to:week+7*day};
+    case "Last week":return {from:week-7*day,to:week};
     case "This month":return {from:month(0),to:month(1)};
     case "Last month":return {from:month(-1),to:month(0)};
     default:{
@@ -42,14 +48,20 @@ export function bindRange(prefix:string,changed:()=>void){
       const valid=(n:number)=>Number.isFinite(n)&&Math.abs(n)<8640000000000000;
       if((saved.from===null||valid(start))&&(saved.to===null||valid(end))&&start<end){
         active=null;
-        selection={from:start,to:end};
+        // Older versions saved calendar dates as UTC midnight timestamps.
+        if(saved.exact||start%day||end%day)selection={from:start,to:end};
+        else {
+          from.value=Number.isFinite(start)?new Date(start).toISOString().slice(0,10):"";
+          through.value=Number.isFinite(end)?new Date(end-1).toISOString().slice(0,10):"";
+        }
       }
     }
   }catch{} // Storage may be unavailable in private browsing.
   function commit(){
     const range=current();
     if(active||range.from<range.to){
-      try{localStorage.setItem(key,JSON.stringify(active??range));}catch{}
+      const saved=selection?{...selection,exact:true}:{from:Date.parse(from.value),to:Date.parse(through.value)+day};
+      try{localStorage.setItem(key,JSON.stringify(active??saved));}catch{}
     }
     changed();
   }
@@ -75,10 +87,17 @@ export function bindRange(prefix:string,changed:()=>void){
     button.setAttribute("aria-label",label);
     button.title=label;
     button.onclick=()=>{
-      const {from,to}=current(),delta=direction*(to-from);
-      if(!Number.isFinite(delta)||to<=from)return;
+      const range=current();
+      if(!Number.isFinite(range.to-range.from)||range.to<=range.from)return;
+      if(active==="Last 24 hours"||selection&&!active){
+        const delta=direction*(range.to-range.from);
+        selection={from:range.from+delta,to:range.to+delta};
+      }else{
+        const delta=direction*(Date.parse(through.value)-Date.parse(from.value)+day);
+        for(const field of [from,through])field.value=new Date(Date.parse(field.value)+delta).toISOString().slice(0,10);
+        selection=null;
+      }
       active=null;
-      selection={from:from+delta,to:to+delta};
       commit();
     };
     arrows.append(button);
@@ -87,15 +106,15 @@ export function bindRange(prefix:string,changed:()=>void){
 
   function current():Range{
     return selection??{
-      from:from.value?Date.parse(from.value+"T00:00:00Z"):-Infinity,
-      to:through.value?Date.parse(through.value+"T00:00:00Z")+day:Infinity,
+      from:from.value?midnight(from.value):-Infinity,
+      to:through.value?midnight(through.value,1):Infinity,
     };
   }
 
   function read():Range{
     if(active)selection=presetRange(active,Date.now());
     if(selection){
-      const date=(n:number)=>Number.isFinite(n)?new Date(n).toISOString().slice(0,10):"";
+      const date=(n:number)=>Number.isFinite(n)?calendarISO(n).slice(0,10):"";
       from.value=date(selection.from);
       through.value=date(selection.to-1);
     }
@@ -106,9 +125,8 @@ export function bindRange(prefix:string,changed:()=>void){
     const selected=extra.find(name=>name===active)??"";
     more.value=selected;
     more.dataset.active=String(!!selected);
-    const stamp=(time:number)=>new Date(time).toISOString().slice(0,19).replace("T"," ");
-    detail.hidden=!selection||previous.disabled||!(start%day||end%day);
-    detail.textContent=detail.hidden?"":stamp(start)+" – "+stamp(end)+" UTC";
+    detail.hidden=!selection||previous.disabled||!(wall(start)%day||wall(end)%day);
+    detail.textContent=detail.hidden?"":instant(start)+" – "+instant(end)+" "+zone();
     return range;
   }
   function manual(){

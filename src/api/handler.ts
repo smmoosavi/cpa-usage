@@ -12,15 +12,20 @@ export function createHandler(store:Store,collectors:Collectors,assets:Assets={}
       for(const value of Object.values(bounds))if(value&&!Number.isFinite(Date.parse(value)))return json({error:"Invalid timestamp bound"},400);
       if(bounds.from&&bounds.to&&Date.parse(bounds.from)>=Date.parse(bounds.to))return json({error:"from must be earlier than to"},400);
       if(path==="/api/status")return json({startedAt,now:new Date().toISOString(),...collectors.status(),history:historyStatus(),pricing:store.pricing?.status()??{available:false}});
+      const timeZone=(path==="/api/usage/sessions"||path==="/api/usage/summary")&&params.get("timeZone")||"UTC";
+      if(timeZone!=="UTC"){
+        try{Temporal.Now.zonedDateTimeISO(timeZone);}
+        catch{return json({error:"Invalid time zone"},400);}
+      }
       if(path==="/api/usage/sessions") {
         const day=params.get("date")??undefined;
-        if(day!==undefined&&(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day))return json({error:"Invalid UTC date"},400);
-        return json(store.sessions(day));
+        if(day!==undefined&&(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day))return json({error:"Invalid date"},400);
+        return json(store.sessions(day,timeZone));
       }
       if(path==="/api/usage/summary"||path==="/api/usage/requests") {
         const filter={...bounds,account:params.get("account")||undefined,model:params.get("model")||undefined,provider:params.get("provider")||undefined,status:params.get("status")||undefined,search:params.get("search")||undefined};
         if(filter.status&&!['ok','failed'].includes(filter.status))return json({error:"Invalid status"},400);
-        if(path.endsWith("summary"))return json({...store.summary(filter),choices:store.usageChoices(),pricing:store.pricing?.status()??{available:false}});
+        if(path.endsWith("summary"))return json({...store.summary(filter,timeZone),choices:store.usageChoices(),pricing:store.pricing?.status()??{available:false}});
         const limit=Number(params.get("limit")??50),offset=Number(params.get("offset")??0);
         if(!Number.isSafeInteger(limit)||limit<1||limit>200||!Number.isSafeInteger(offset)||offset<0)return json({error:"Invalid pagination"},400);
         return json(store.requests(filter,limit,offset));

@@ -89,3 +89,19 @@ test("account identity and filtering survive reindexing old raw history",async()
     expect(store.requests().total).toBe(3);
   }finally{store.close();}
 }));
+
+test("local summaries use actual hour boundaries and retain repeated hours",async()=>temporary(async root=>{
+  const store=await Store.open(root);
+  try{
+    await store.save("usage",JSON.stringify([
+      raw("2026-12-11T20:29:00Z"),raw("2026-12-11T20:31:00Z"),
+      raw("2026-11-01T05:30:00Z"),raw("2026-11-01T06:30:00Z")
+    ]));
+    const local=store.summary({from:"2026-12-01"},"Asia/Tehran");
+    expect(Object.keys(local.byDay)).toEqual(["2026-12-11","2026-12-12"]);
+    expect(Object.keys(local.byHour)).toEqual(["2026-12-11T19:30:00Z","2026-12-11T20:30:00Z"]);
+    const fall=store.summary({to:"2026-12-01"},"America/New_York");
+    expect(Object.keys(fall.byHour)).toEqual(["2026-11-01T05:00:00Z","2026-11-01T06:00:00Z"]);
+    expect(store.summary({from:"2026-12-01"}).totals).toEqual(local.totals);
+  }finally{store.close();}
+}));
