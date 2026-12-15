@@ -135,3 +135,19 @@ If 20% of a weekly allowance costs $10 at API rates, the estimated full allowanc
 
 Windows without measurable usage or complete pricing appear as **Unestimated**.
 Five-hour, weekly, and monthly allowances overlap. Don’t add their values together.
+
+## Releasing
+
+From a clean branch, run `./release.sh 0.1.0-beta.2` with the next version.
+The version must be newer than the one in that branch’s `package.json`. For
+example, a hotfix branch at `1.15.3` can release `1.15.4` while `main` is at `1.20.0`.
+
+The script checks local and remote tags and verifies that your branch includes
+any commits on the same branch at `origin`. It updates `package.json`, runs tests, builds and smoke-tests the
+CLI, then creates a local commit and annotated tag.
+
+Run the printed push command after review, or add `--push` to the initial
+invocation to publish immediately. Both push the current branch and the tag
+together, creating the branch on `origin` if needed. GitHub Actions attaches `cpa-usage` to the release and marks
+alpha, beta, and rc versions as pre-releases. Use a plain version such as
+`0.1.0` for a stable release.
