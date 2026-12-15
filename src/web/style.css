@@ -183,3 +183,12 @@ a { color: var(--primary); text-decoration: none; }
 .packed-session .session-mark { top: 0; height: 14px; border-radius: 1px; }
 .packed-session .session-mark.failed { top: -2px; height: 18px; }
 .packed-session:hover::after, .packed-session:focus-visible::after { outline: 1px solid var(--ink); border-radius: 4px; background: color-mix(in srgb,var(--ink) 12%,transparent); }
+
+.range-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -10px 0 24px; }
+.range-presets button, .range-presets select { font-size: 12px; padding: 6px 10px; min-height: 32px; }
+.range-presets button[aria-pressed="true"], .range-presets select[data-active="true"] { color: var(--primary); background: var(--accent); border-color: var(--primary); }
+.range-arrows { display: flex; margin-right: 4px; }
+.range-arrows button { font-size: 20px; line-height: 1; padding: 4px 12px; }
+.range-arrows button:first-child { border-radius: 8px 0 0 8px; }
+.range-arrows button:last-child { border-radius: 0 8px 8px 0; margin-left: -1px; }
+.range-detail { flex-basis: 100%; color: var(--muted); font: 11px var(--font-mono); }

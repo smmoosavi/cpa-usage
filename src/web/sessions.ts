@@ -1,3 +1,4 @@
+import {numberAxis} from "./chart-axes";
 import type { Store } from "../storage/store";
 import { dollars } from "./usage";
 import { $, compact, full, instant, make, updateChart } from "./shared";
@@ -91,7 +92,7 @@ function draw() {
   const {events,date,missing}=data, midnight=Date.parse(date);
   const buckets=Array.from({length:24},()=>new Set<string>());
   for(const e of events)buckets[Math.floor((e.time-midnight)/hour)].add(e.id);
-  const counts=buckets.map(b=>b.size), peak=Math.max(1,...counts);
+  const counts=buckets.map(b=>b.size), peak=numberAxis(Math.max(...counts)).max;
   $("s-coverage").textContent=quantity(new Set(events.map(e=>e.id)).size,"session")+" · "+quantity(events.length,"request")+
     (missing?" · "+full(missing)+" excluded without a session ID":"");
   updateChart("s-hours",JSON.stringify([counts,selected]),()=>counts.map((count,i)=>{

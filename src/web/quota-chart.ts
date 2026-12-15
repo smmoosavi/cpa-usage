@@ -1,26 +1,26 @@
+import {type ReportAxis,drawTimeAxis} from "./chart-axes";
 import {make,svgNode,full,instant} from "./shared";
 import {windowsFor} from "./quota-windows";
 export {windowsFor};
 export function canConnect(previous:any,point:any){return !!previous&&point.remainingPercent!==null&&previous.remainingPercent!==null&&Date.parse(point.observedAt)-Date.parse(previous.observedAt)<=1.5*Math.max(point.intervalMs,previous.intervalMs)&&Date.parse(point.startAt)<=Date.parse(previous.endAt);}
-export function quotaChart(points:any[],title:string,windows:ReturnType<typeof windowsFor>) {
+export function quotaChart(points:any[],title:string,windows:ReturnType<typeof windowsFor>,axis:ReportAxis) {
   const panel=make('section',undefined,'panel quota-panel'),head=make('div',undefined,'section-head');
   head.append(make('h2',title,'window-title'),make('span',points.length+' observations · UTC','section-note'));panel.append(head);
   const wrap=make('div',undefined,'quota-chart'),svg=svgNode('svg',{viewBox:'0 0 1000 300',role:'img','aria-label':title+' remaining quota history'});
-  const first=Math.min(...windows.map(w=>w.start),Date.parse(points[0].observedAt)),last=Math.max(first+1,...windows.map(w=>w.effectiveEnd),Date.parse(points[points.length-1].observedAt));
-  const left=48,right=976,top=18,bottom=254,span=Math.max(1,last-first);
-  const x=time=>left+(time-first)/span*(right-left),y=value=>bottom-value/100*(bottom-top);
+  const {left,right,x}=axis,top=18,bottom=254;
+  drawTimeAxis(svg,axis);
+  const y=value=>bottom-value/100*(bottom-top);
   for(const value of [0,25,50,75,100]){svg.append(svgNode('line',{x1:left,x2:right,y1:y(value),y2:y(value),stroke:'var(--border)'}),svgNode('text',{x:left-9,y:y(value)+4,'text-anchor':'end',fill:'var(--muted)','font-size':11},value+'%'));}
-  for(let index=0;index<=4;index++){const time=first+span*index/4;svg.append(svgNode('text',{x:x(time),y:279,'text-anchor':index===0?'start':index===4?'end':'middle',fill:'var(--muted)','font-size':11},new Date(time).toISOString().slice(5,16).replace('T',' ')));}
   const observedUntil=Date.parse(points[points.length-1].observedAt);
   windows.forEach((window,index)=>{
-    const end=window.effectiveEnd;
-    if(end<=window.start)return;
+    const start=Math.max(window.start,axis.start),end=Math.min(window.effectiveEnd,axis.end);
+    if(end<=start)return;
     const remaining=time=>100*(window.end-time)/(window.end-window.start);
     const solidEnd=Math.min(end,observedUntil);
-    if(solidEnd>=window.start)svg.append(svgNode('line',{x1:x(window.start),x2:x(solidEnd),y1:y(100),y2:y(remaining(solidEnd)),stroke:'var(--destructive)','stroke-width':2}));
-    const futureStart=Math.max(window.start,observedUntil);
+    if(solidEnd>=start)svg.append(svgNode('line',{x1:x(start),x2:x(solidEnd),y1:y(remaining(start)),y2:y(remaining(solidEnd)),stroke:'var(--destructive)','stroke-width':2}));
+    const futureStart=Math.max(start,observedUntil);
     if(futureStart<end)svg.append(svgNode('line',{x1:x(futureStart),x2:x(end),y1:y(remaining(futureStart)),y2:y(remaining(end)),stroke:'var(--destructive)','stroke-width':2,'stroke-dasharray':'5 5',opacity:.65}));
-    if(index&&window.start===windows[index-1].effectiveEnd){const previous=windows[index-1];const from=100*(previous.end-window.start)/(previous.end-previous.start);svg.append(svgNode('line',{x1:x(window.start),x2:x(window.start),y1:y(Math.max(0,Math.min(100,from))),y2:y(100),stroke:'var(--destructive)','stroke-width':2}));}
+    if(index&&start===window.start&&window.start===windows[index-1].effectiveEnd){const previous=windows[index-1];const from=100*(previous.end-window.start)/(previous.end-previous.start);svg.append(svgNode('line',{x1:x(window.start),x2:x(window.start),y1:y(Math.max(0,Math.min(100,from))),y2:y(100),stroke:'var(--destructive)','stroke-width':2}));}
   });
   let previous=null;
   for(const point of points){const time=Date.parse(point.observedAt),remaining=point.remainingPercent;if(remaining===null){previous=null;continue;}

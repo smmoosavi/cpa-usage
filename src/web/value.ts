@@ -1,3 +1,4 @@
+import {reportAxis} from "./chart-axes";
 import type {QuotaPoint} from "../models/quota";
 import {windowsFor,headerDriftMs} from "./quota-windows";
 import {$,make,instant,full,cards,options,updateChart,reportOrder} from "./shared";
@@ -74,17 +75,19 @@ export function estimateWindows(points:QuotaPoint[],requests:RequestCost[]):Wind
   return result.sort((a,b)=>b.start-a.start||a.name.localeCompare(b.name));
 }
 
-export function renderValue(points:QuotaPoint[],requests:RequestCost[],choices:any){
+export function renderValue(points:QuotaPoint[],requests:RequestCost[],choices:any,from=-Infinity,to=Infinity){
   options("v-account",choices.accounts.map((account:any)=>({value:account.authIndex,label:account.name})),"All accounts");
-  const from=$("v-from").value?Date.parse($("v-from").value+"T00:00:00Z"):-Infinity;
-  const to=$("v-through").value?Date.parse($("v-through").value+"T00:00:00Z")+86400000:Infinity;
   const rows=estimateWindows(points,requests).filter(row=>(!$("v-kind").value||row.kind===$("v-kind").value)&&(row.effectiveEnd??row.end)>from&&row.start<to);
   const money=(value:number)=>new Intl.NumberFormat(undefined,{style:"currency",currency:"USD",maximumFractionDigits:2}).format(value);
   cards("value-cards",[["Accounts",full(new Set(rows.map(row=>row.account)).size)],["Estimated windows",full(rows.filter(row=>row.usd!==null).length)],["Unestimated windows",full(rows.filter(row=>row.usd===null).length)]]);
   const groups=new Map<string,WindowValue[]>();
   for(const row of rows){const key=JSON.stringify([row.account,row.kind]);if(!groups.has(key))groups.set(key,[]);groups.get(key)!.push(row);}
   const ordered=[...groups.values()].sort((a,b)=>reportOrder(a[0],b[0]));
-  updateChart("value-charts",JSON.stringify(rows),()=>ordered.length?ordered.map(valueChart):[make("p","No weekly, 5-hour, or monthly windows match this selection.","notice")]);
+  updateChart("value-charts",JSON.stringify([from,to,rows]),()=>{
+    if(!ordered.length)return [make("p","No weekly, 5-hour, or monthly windows match this selection.","notice")];
+    const axis=reportAxis(rows,[],from,to);
+    return ordered.map(group=>valueChart(group,axis));
+  });
   $("value-windows").replaceChildren(...rows.map(row=>{
     const tr=make("tr");
     for(const text of [row.name,row.kind,instant(row.start),instant(row.effectiveEnd??row.end),row.usd===null?"Unestimated":money(row.usd),money(row.cost),row.consumed.toFixed(2)+" pp",full(row.requests),full(row.observations),row.reason||(row.assumed?`${row.assumed} requests use earliest saved prices`:"Estimated from observed usage")])tr.append(make("td",text));

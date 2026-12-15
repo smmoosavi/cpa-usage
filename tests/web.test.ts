@@ -6,9 +6,9 @@ import {updateChart} from "../src/web/shared";
 test("search invalidates in-flight requests immediately, before the next debounced fetch",async()=>{
   const assets=await buildAssets();
   const nodes=new Map<string,any>(),pending:AbortSignal[]=[],timers:(()=>void)[]=[];
-  const get=(id:string)=>{if(!nodes.has(id))nodes.set(id,{value:"",dataset:{},setAttribute(){},removeAttribute(){}});return nodes.get(id);};
+  const get=(id:string)=>{if(!nodes.has(id))nodes.set(id,{value:"",dataset:{},append(){},setAttribute(){},removeAttribute(){}});return nodes.get(id);};
   new Script(assets["/app.js"].body).runInNewContext({
-    document:{getElementById:get,documentElement:{dataset:{}}},location:{pathname:"/usage"},window:{addEventListener(){}},
+    document:{getElementById:get,createElement:()=>({dataset:{},setAttribute(){},append(){}}),documentElement:{dataset:{}}},location:{pathname:"/usage"},window:{addEventListener(){}},
     localStorage:{getItem(){return null;},setItem(){}},matchMedia:()=>({matches:false}),URLSearchParams,AbortController,
     fetch(_path:string,init:any){pending.push(init.signal);return new Promise(()=>{});},
     setInterval(){},setTimeout(callback:()=>void){timers.push(callback);return timers.length;},clearTimeout(){},
@@ -109,7 +109,7 @@ test("account value tab loads every request page and calculates in the browser",
   const points=[0,20].map((used,index)=>({authIndex:"one",accountName:"Account",kind:"5-hour",scope:"main",durationSeconds:18000,startAt:"2026-12-11T00:00:00Z",endAt:"2026-12-11T05:00:00Z",observedAt:`2026-12-11T0${index}:00:00Z`,usedPercent:used,remainingPercent:100-used}));
   const requests=Array.from({length:201},()=>({authIndex:"one",timestamp:"2026-12-11T00:30:00Z",cost:{usd:1}}));
   new Script(assets["/app.js"].body).runInNewContext({
-    document:{getElementById:get,createElement:()=>new Element(),createElementNS:()=>new Element(),documentElement:new Element(),activeElement:null},location:{pathname:"/value"},window:{addEventListener(){}},
+    Date:class extends Date {static now(){return Date.parse("2026-12-13");}},document:{getElementById:get,createElement:()=>new Element(),createElementNS:()=>new Element(),documentElement:new Element(),activeElement:null},location:{pathname:"/value"},window:{addEventListener(){}},
     localStorage:{getItem(){return null;},setItem(){}},matchMedia:()=>({matches:false}),URLSearchParams,AbortController,
     async fetch(path:string){paths.push(path);return {ok:true,async json(){
       if(path.includes("quota/history"))return {points};
@@ -134,7 +134,8 @@ test("quota and value charts keep the same account and window order, including m
   class Element {
     value="";textContent="";dataset={};style={};children:Element[]=[];
     get options(){return this.children;}append(...children:Element[]){this.children.push(...children);}
-    replaceChildren(...children:Element[]){this.children=children;}contains(){return false;}setAttribute(){}
+    replaceChildren(...children:Element[]){this.children=children;}contains(){return false;}attrs:Record<string,string>={};
+    setAttribute(key:string,value:string){this.attrs[key]=value;}
   }
   const nodes=new Map<string,Element>();const get=(id:string)=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id)!;};
   (globalThis as any).document={getElementById:get,createElement:()=>new Element(),createElementNS:()=>new Element(),activeElement:null};
@@ -150,6 +151,41 @@ test("quota and value charts keep the same account and window order, including m
     const titles=(id:string)=>get(id).children.map(panel=>panel.children[0].children[0].textContent.replace(" · Codex", ""));
     expect(titles("quota-charts")).toEqual(["Alpha · 5-hour","Alpha · weekly","Alpha · monthly","Zulu · monthly"]);
     expect(titles("value-charts")).toEqual(titles("quota-charts"));
+
+    const axes=["quota-charts","value-charts"].flatMap(id=>get(id).children.map(panel=>
+      panel.children[1].children[0].children.filter(node=>node.attrs.y==="279")
+        .map(node=>[node.textContent,node.attrs.x])));
+    expect(axes[0][0]).toEqual(["11-30","90"]);
+    expect(axes[0].at(-1)).toEqual(["01-04","976"]);
+    for(const axis of axes)expect(axis).toEqual(axes[0]);
+    // The same monthly window overlaps both selections. Only the viewport changes.
+    const monthly=points.filter(p=>p.kind==="monthly"&&p.authIndex==="a");
+    const costs=[{authIndex:"a",timestamp:"2026-12-01T00:30:00Z",cost:{usd:30}}];
+    const plot=(id:string)=>get(id).children[0].children[1].children[0].children;
+    const labels=(id:string)=>plot(id).filter(node=>node.attrs.y==="279").map(node=>node.textContent);
+    renderValue(monthly,costs,choices,Date.parse("2026-12-01"),Date.parse("2027-01-01"));
+    expect(labels("value-charts")[0]).toBe("12-01");
+    expect(labels("value-charts").at(-1)).toBe("12-31 23:59");
+    const from=Date.parse("2026-12-01T00:36:32Z"),to=from+86400000;
+    renderValue(monthly,costs,choices,from,to);
+    renderQuota({points:monthly},choices,from,to);
+    const times=labels("value-charts");
+    expect(times[0]).toBe("12-01 00:36");
+    expect(times.at(-1)).toBe("12-02 00:36");
+    expect(labels("quota-charts")).toEqual(times);
+    const segment=plot("value-charts").find(node=>node.attrs["aria-label"])!;
+    expect(segment.attrs["aria-label"]).toContain("$150.00");
+    expect(segment.children.find(node=>node.attrs.cx)?.attrs.cx).toBe("533");
+    expect(segment.children.find(node=>node.attrs.x1)?.attrs).toMatchObject({x1:"90",x2:"976"});
+    const ideal=plot("quota-charts").filter(node=>node.attrs.stroke==="var(--destructive)");
+    expect(ideal[0].attrs.x1).toBe("90");
+    expect(Number(ideal[0].attrs.y1)).toBeGreaterThan(18);
+    expect(ideal.at(-1)?.attrs.x2).toBe("976");
+    get("v-kind").value="5-hour";
+    renderValue(points,[],choices);
+    const filtered=get("value-charts").children[0].children[1].children[0];
+    expect(filtered.children.filter(node=>node.attrs.y==="279").map(node=>node.textContent))
+      .toEqual(["12-01 00:00","12-01 01:00","12-01 02:00","12-01 03:00","12-01 04:00","12-01 05:00"]);
 
     const weekly=points.filter(p=>p.kind==="weekly");
     const full={...weekly[0],startAt:"2026-12-02T00:00:00Z",observedAt:"2026-12-02T00:00:00Z",endAt:"2026-12-09T00:00:00Z",usedPercent:0,remainingPercent:100};
@@ -174,7 +210,7 @@ test("Through filters preserve hidden successor resets for estimates and chart b
     const nodes=new Map<string,Element>();const get=(id:string)=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id)!;};
     get("v-through").value=through;
     new Script(assets["/app.js"].body).runInNewContext({
-      document:{getElementById:get,createElement:()=>new Element(),createElementNS:()=>new Element(),documentElement:new Element(),activeElement:null},location:{pathname:"/value"},window:{addEventListener(){}},
+      Date:class extends Date {static now(){return Date.parse("2026-12-13");}},document:{getElementById:get,createElement:()=>new Element(),createElementNS:()=>new Element(),documentElement:new Element(),activeElement:null},location:{pathname:"/value"},window:{addEventListener(){}},
       localStorage:{getItem(){return null;},setItem(){}},matchMedia:()=>({matches:false}),URLSearchParams,AbortController,
       async fetch(path:string){return {ok:true,async json(){
         if(path.includes("quota/history"))return {points};

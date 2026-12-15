@@ -1,3 +1,4 @@
+import {reportAxis} from "./chart-axes";
 import {$,make,full,instant,cards,options,updateChart,reportOrder} from "./shared";
 import {quotaChart,windowsFor} from "./quota-chart";
 export function renderQuota(data:any,choices:any,from=-Infinity,to=Infinity){
@@ -12,7 +13,11 @@ export function renderQuota(data:any,choices:any,from=-Infinity,to=Infinity){
     const windows=rows.length?windowsFor(history).map(w=>({...w,points:w.points.filter(visible)})).filter(w=>w.points.length):[];
     return {rows,windows};
   }).filter(group=>group.rows.length);
-  updateChart("quota-charts",JSON.stringify([from,to,data.points]),()=>ordered.length?ordered.map(({rows,windows})=>{const latest=rows.at(-1);return quotaChart(rows,latest.accountName+" · "+latest.scopeLabel+" · "+latest.kind,windows);}):[make("p","No quota observations match this selection yet.","notice")]);
+  updateChart("quota-charts",JSON.stringify([from,to,data.points]),()=>{
+    if(!ordered.length)return [make("p","No quota observations match this selection yet.","notice")];
+    const axis=reportAxis(ordered.flatMap(group=>group.windows),points,from,to);
+    return ordered.map(({rows,windows})=>{const latest=rows.at(-1);return quotaChart(rows,latest.accountName+" · "+latest.scopeLabel+" · "+latest.kind,windows,axis);});
+  });
   $("windows").replaceChildren();let count=0;
   for(const {windows} of ordered){
     count+=windows.length;

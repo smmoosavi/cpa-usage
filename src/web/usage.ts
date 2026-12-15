@@ -1,3 +1,4 @@
+import {numberAxis} from "./chart-axes";
 import {$,make,full,compact,seconds,percent,cards,options,updateChart} from "./shared";
 export const dollars=(value:number|null|undefined)=>value==null?"Cost unavailable":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:6}).format(value);
 const costLabel=(value:number|null|undefined,available:boolean)=>value==null?(available?"Unpriced":"Cost unavailable"):dollars(value);
@@ -14,7 +15,7 @@ export function timeBuckets(values:Record<string,any>,hourly:boolean){
   return [...buckets].sort(([a],[b])=>a==="Unknown"?1:b==="Unknown"?-1:a.localeCompare(b));
 }
 function activity(id:string,legend:string,values:Record<string,any>,hourly:boolean,available:boolean){
-  const entries=timeBuckets(values,hourly),sum=(totals:any)=>series.reduce((sum,part)=>sum+(totals[part.key]??0),0),max=entries.reduce((max,[,totals])=>Math.max(max,totals.total,sum(totals)),1);
+  const entries=timeBuckets(values,hourly),sum=(totals:any)=>series.reduce((sum,part)=>sum+(totals[part.key]??0),0),max=numberAxis(entries.reduce((max,[,totals])=>Math.max(max,totals.total,sum(totals)),1)).max;
   $(legend).replaceChildren(...series.filter(part=>part.key!=="unclassified"||entries.some(([,totals])=>totals.unclassified)).map(part=>{const item=make("span",undefined,"legend-item"),swatch=make("span",undefined,"swatch");swatch.style.background=part.color;item.append(swatch,make("span",part.label));return item;}));
   updateChart(id,JSON.stringify([available,entries]),()=>{
   if(!entries.length)return [make("p","No requests match your filters.","no-results")];
@@ -28,7 +29,7 @@ function activity(id:string,legend:string,values:Record<string,any>,hourly:boole
   }return [bars];});
 }
 function costActivity(values:Record<string,any>,available:boolean){
-  const entries=timeBuckets(values,false),max=entries.reduce((max,[,totals])=>Math.max(max,totals.costUsd??0),0)||1;
+  const entries=timeBuckets(values,false),max=numberAxis(entries.reduce((max,[,totals])=>Math.max(max,totals.costUsd??0),0)).max;
   updateChart("daily-cost",JSON.stringify([available,entries]),()=>{
     if(!available)return [make("p","Cost unavailable. Waiting for pricing data.","no-results")];
     if(!entries.length)return [make("p","No requests match your filters.","no-results")];
@@ -52,7 +53,7 @@ export function renderUsage(summary:any,requests:any,offset:number){
   const dates=Object.keys(summary.byDay).filter(day=>day!=="Unknown").sort();$("usage-range").textContent=dates.length?`${dates[0]} → ${dates.at(-1)} · UTC`:"No dated requests";
   activity("daily","daily-legend",summary.byDay,false,available);activity("hourly","hourly-legend",summary.byHour,true,available);
   costActivity(summary.byDay,pricing?.available===true);
-  $("models").replaceChildren();const models=Object.entries(summary.byModel).sort((a:any,b:any)=>b[1].total-a[1].total),max=models.reduce((max,[,t]:any)=>Math.max(max,t.total),1);
+  $("models").replaceChildren();const models=Object.entries(summary.byModel).sort((a:any,b:any)=>b[1].total-a[1].total),max=numberAxis(models.reduce((max,[,t]:any)=>Math.max(max,t.total),1)).max;
   for(const [name,totals]of models as any){const row=make("div",undefined,"model-row"),label=make("div",undefined,"model-label"),track=make("div",undefined,"track"),bar=make("div",undefined,"bar");label.append(make("span",name),make("strong",full(totals.total)+" tokens · "+(costLabel(totals.costUsd,available))+(totals.unpricedRequests&&totals.costUsd!=null?" (partial)":"")));bar.style.width=totals.total/max*100+"%";track.append(bar);row.append(label,track);$("models").append(row);}
   if(!models.length)$("models").append(make("p","No model usage to show.","no-results"));
   $("request-count").textContent=" / "+full(requests.total);$("requests").replaceChildren();

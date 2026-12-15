@@ -1,3 +1,4 @@
+import {bindRange} from "./date-range";
 import {renderSessions,bindSessions,sessionQuery} from "./sessions";
 import {$,make} from "./shared";
 import {renderUsage} from "./usage";
@@ -23,9 +24,12 @@ function renderStatus(status:any){
   $("history-warnings").hidden=!status.history?.lastError;$("warnings").textContent=status.history?.lastError??"";
 }
 function query(prefix=""){
-  const params=new URLSearchParams(),from=$(prefix+"from").value,through=$(prefix+"through").value;
-  if(from)params.set("from",new Date(from+"T00:00:00Z").toISOString());
-  if(through)params.set("to",new Date(Date.parse(through+"T00:00:00Z")+86400000).toISOString());
+  const params=new URLSearchParams();
+  if(!prefix){
+    const {from,to}=usageRange.read();
+    if(Number.isFinite(from))params.set("from",new Date(from).toISOString());
+    if(Number.isFinite(to))params.set("to",new Date(to).toISOString());
+  }
   for(const key of prefix?["account","kind","scope"]:["model","provider","status","search"]){const value=$(prefix+key).value;if(value)params.set(key,value);}
   return params;
 }
@@ -45,12 +49,12 @@ async function refresh(){
       if(current!==revision)return;
       renderSessions(data);renderStatus(status);
     }else if(view()==="value"){
+      const {from,to}=valueRange.read();
+      if(from>=to)throw new Error("From must be earlier than through");
       const filter=new URLSearchParams({scope:"main"});
       if($("v-account").value)filter.set("account",$("v-account").value);
       if($("v-kind").value)filter.set("kind",$("v-kind").value);
       const [history,choices,status]=await Promise.all([json("/api/quota/history?"+filter,signal),json("/api/quota/accounts",signal),json("/api/status",signal)]);
-      const from=$("v-from").value?Date.parse($("v-from").value+"T00:00:00Z"):-Infinity,to=$("v-through").value?Date.parse($("v-through").value+"T00:00:00Z")+86400000:Infinity;
-      if(from>=to)throw new Error("From must be earlier than through");
       // Keep reset boundaries outside the display range so filters cannot change estimates.
       const points=history.points.filter((point:any)=>["weekly","5-hour","monthly"].includes(point.kind));
       const requests:any[]=[];
@@ -68,13 +72,12 @@ async function refresh(){
           if(!page.rows.length&&requests.length<page.total)throw new Error("Usage history is incomplete");
         }while(requests.length<total!);
       }
-      if(current!==revision)return;renderValue(points,requests,choices);renderStatus(status);
+      if(current!==revision)return;renderValue(points,requests,choices,from,to);renderStatus(status);
     }else{
       // Hidden observations can establish a refill just outside the selected dates.
       const filter=query("q-");
-      const from=filter.has("from")?Date.parse(filter.get("from")!):-Infinity,to=filter.has("to")?Date.parse(filter.get("to")!):Infinity;
+      const {from,to}=quotaRange.read();
       if(from>=to)throw new Error("From must be earlier than through");
-      filter.delete("from");filter.delete("to");
       const [history,choices,status]=await Promise.all([json("/api/quota/history?"+filter,signal),json("/api/quota/accounts",signal),json("/api/status",signal)]);
       if(current!==revision)return;renderQuota(history,choices,from,to);renderStatus(status);
     }
@@ -86,13 +89,16 @@ function show(){for(const name of ["usage","quota","value","sessions"]){$(name+"
 for(const name of ["usage","quota","value","sessions"])$(name+"-tab").onclick=(event:MouseEvent)=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();history.pushState(null,"","/"+name);show();};
 window.addEventListener("popstate",show);
 bindSessions(refresh);
-for(const id of ["model","provider","status","from","through"])$(id).onchange=()=>{offset=0;void refresh();};
-for(const id of ["q-account","q-kind","q-scope","q-from","q-through"])$(id).onchange=()=>void refresh();
-for(const id of ["v-account","v-kind","v-from","v-through"])$(id).onchange=()=>void refresh();
+const usageRange=bindRange("",()=>{offset=0;void refresh();});
+const quotaRange=bindRange("q-",refresh);
+const valueRange=bindRange("v-",refresh);
+for(const id of ["model","provider","status"])$(id).onchange=()=>{offset=0;void refresh();};
+for(const id of ["q-account","q-kind","q-scope"])$(id).onchange=()=>void refresh();
+for(const id of ["v-account","v-kind"])$(id).onchange=()=>void refresh();
 let debounce:ReturnType<typeof setTimeout>;$("search").oninput=()=>{offset=0;revision++;controller?.abort();clearTimeout(debounce);debounce=setTimeout(()=>void refresh(),200);};
-$("usage-reset").onclick=()=>{for(const id of ["model","provider","status","from","through","search"])$(id).value="";offset=0;void refresh();};
-$("quota-reset").onclick=()=>{for(const id of ["q-account","q-kind","q-scope","q-from","q-through"])$(id).value="";void refresh();};
-$("value-reset").onclick=()=>{for(const id of ["v-account","v-kind","v-from","v-through"])$(id).value="";void refresh();};
+$("usage-reset").onclick=()=>{for(const id of ["model","provider","status","search"])$(id).value="";usageRange.reset();};
+$("quota-reset").onclick=()=>{for(const id of ["q-account","q-kind","q-scope"])$(id).value="";quotaRange.reset();};
+$("value-reset").onclick=()=>{for(const id of ["v-account","v-kind"])$(id).value="";valueRange.reset();};
 $("previous").onclick=()=>{offset=Math.max(0,offset-50);void refresh();};$("next").onclick=()=>{offset+=50;void refresh();};$("refresh").onclick=()=>void refresh();
 function theme(value:string){document.documentElement.dataset.theme=value;$("theme").textContent=value==="dark"?"Light mode":"Dark mode";try{localStorage.setItem("theme",value);}catch{}}
 let preferred;try{preferred=localStorage.getItem("theme");}catch{}

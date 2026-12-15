@@ -13,6 +13,11 @@ test("value charts use constant segments, truncate early resets, and shade unkno
   (globalThis as any).document={createElement:(tag:string)=>new Element(tag),createElementNS:(_:string,tag:string)=>new Element(tag)};
   const row=(start:number,end:number,usd:number|null):WindowValue=>({account:"one",name:"Account",kind:"weekly",start,end,usd,lowerUsd:usd===null?null:usd*.9,upperUsd:usd===null?null:usd*1.1,cost:10,consumed:10,requests:1,observations:2,assumed:0,reason:usd===null?"Only one observation":""});
   try{
+    const rounded=valueChart([{...row(0,4000,32.15),upperUsd:38.35}]) as Element;
+    const chart=rounded.children[1].children[0];
+    expect(chart.children.filter(child=>child.tag==="text"&&child.attrs.y!=="279").map(child=>child.textContent))
+      .toEqual(["$0","$10","$20","$30","$40"]);
+    expect(chart.children.find(child=>child.tag==="g")?.attrs["aria-label"]).toContain("$32.15");
     const panel=valueChart([row(0,2000,150),row(1000,3000,null),row(3000,4000,200)]) as Element;
     const svg=panel.children[1].children[0];
     const ranges=svg.children.filter(child=>child.tag==="g");
