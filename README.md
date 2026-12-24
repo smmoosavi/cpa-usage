@@ -117,6 +117,18 @@ The time zone controls timestamps, calendar ranges, usage totals by day and hour
 
 ## How estimates work
 
+### Dashboard refreshes
+
+Visible tabs refresh once a minute and when you return to the tab or reconnect.
+Use Refresh to check sooner. Hiding a tab stops its requests. Collection continues on the server.
+
+Quota and Account value share a compressed history snapshot in tab memory.
+They keep observations outside the selected dates to identify refills accurately.
+Later refreshes transfer only changed rows and deleted IDs. Account value also
+loads a compact record of each dated request with an account and its estimated cost.
+A page reload, server restart, or a gap beyond the last 64 change batches triggers
+a fresh snapshot. Other reports and assets use private HTTP cache revalidation.
+
 ### API cost
 
 The dashboard multiplies input, cache, and output token counts by the model’s API rates.

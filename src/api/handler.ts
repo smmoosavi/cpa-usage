@@ -1,10 +1,26 @@
+import {quotaChoices} from "../models/quota-choices";
+import { Changes } from "./changes";
 import { logger } from "../logger";
 import type { Collectors } from "../collectors/jobs";
 import { Store } from "../storage/store";
 export type Assets=Record<string,{body:string;contentType:string}>;
 export function createHandler(store:Store,collectors:Collectors,assets:Assets={},historyStatus:()=>unknown=()=>null) {
-  const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
+  const quota=new Changes(()=>store.quotaRows());
+  const costs=new Changes(()=>store.valueCosts());
   const handle=(request:Request):Response=>{
+    function send(body:string,type:string,status=200){
+      const headers=new Headers({"Content-Type":type,"X-Content-Type-Options":"nosniff","Vary":"Accept-Encoding","Cache-Control":"no-store"});
+      if(status===200&&!params.has("changes")){
+        const tag='W/"'+new Bun.CryptoHasher("sha256").update(body).digest("hex")+'"';
+        headers.set("Cache-Control","private, no-cache");
+        headers.set("ETag",tag);
+        if(request.headers.get("If-None-Match")?.split(",").some(value=>[tag,"*"].includes(value.trim())))return new Response(null,{status:304,headers});
+      }
+      const gzip=body.length>=512&&request.headers.get("Accept-Encoding")?.split(",").some(item=>/^gzip(?:\s*;\s*q=(?!0(?:\.0*)?$)[0-9.]+)?$/i.test(item.trim()));
+      if(gzip)headers.set("Content-Encoding","gzip");
+      return new Response(request.method==="HEAD"?null:gzip?Bun.gzipSync(body,{level:4}):body,{status,headers});
+    }
+    const json=(data:unknown,status=200)=>send(JSON.stringify(data),"application/json;charset=utf-8",status);
     const url=new URL(request.url),path=url.pathname,params=url.searchParams;
     if(request.method!=="GET"&&request.method!=="HEAD")return new Response("Method not allowed",{status:405,headers:{Allow:"GET, HEAD"}});
     try {
@@ -16,6 +32,11 @@ export function createHandler(store:Store,collectors:Collectors,assets:Assets={}
       if(timeZone!=="UTC"){
         try{Temporal.Now.zonedDateTimeISO(timeZone);}
         catch{return json({error:"Invalid time zone"},400);}
+      }
+      if(params.has("changes")&&(path==="/api/quota/history"||path==="/api/usage/costs")){
+        const since=params.get("since"),version=store.changeVersion();
+        const result=path==="/api/quota/history"?quota.read(version,since):costs.read(version+JSON.stringify(store.pricing?.snapshots.map(({observedAt,hash})=>[observedAt,hash])),since);
+        return result?json(result):new Response(null,{status:204,headers:{"Cache-Control":"no-store"}});
       }
       if(path==="/api/usage/sessions") {
         const day=params.get("date")??undefined;
@@ -31,13 +52,9 @@ export function createHandler(store:Store,collectors:Collectors,assets:Assets={}
         return json(store.requests(filter,limit,offset));
       }
       if(path==="/api/quota/history")return json({points:store.quotaHistory({...bounds,account:params.get("account")||undefined,scope:params.get("scope")||undefined,kind:params.get("kind")||undefined})});
-      if(path==="/api/quota/accounts") {
-        const points=store.quotaHistory();const accounts=new Map();const scopes=new Map();
-        for(const point of points){accounts.set(point.authIndex,{authIndex:point.authIndex,name:point.accountName,planType:point.planType,lastObservedAt:point.observedAt});scopes.set(point.scope,point.scopeLabel);}
-        return json({accounts:[...accounts.values()],scopes:[...scopes].map(([id,label])=>({id,label})),kinds:[...new Set(points.map(point=>point.kind))]});
-      }
+      if(path==="/api/quota/accounts")return json(quotaChoices(store.quotaHistory()));
       const asset=Object.hasOwn(assets,path)?assets[path]:null;
-      if(asset)return new Response(request.method==="HEAD"?null:asset.body,{headers:{"Content-Type":asset.contentType,"Cache-Control":"no-cache","X-Content-Type-Options":"nosniff"}});
+      if(asset)return send(asset.body,asset.contentType);
       return json({error:"Not found"},404);
     }catch(error){logger.error("[http]",error instanceof Error?error.message:"Request failed");return json({error:"Request failed"},500);}
   };

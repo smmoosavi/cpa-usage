@@ -1,3 +1,5 @@
+import {createHandler} from "../src/api/handler";
+import {changeReader} from "../src/web/changes";
 import { expect,test,spyOn } from "bun:test";
 import { mkdtemp,rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -203,4 +205,61 @@ test("report-only mode indexes local history and serves reports without any upst
     expect(app.store.requests().total).toBe(2);
     await Bun.sleep(50);expect(requests).toBe(0);expect(app.collectors.usage.lastAttempt).toBeNull();expect(app.collectors.quota.lastAttempt).toBeNull();
   }finally{await app.close();endpoint.stop(true);}
+}));
+
+test("compressed quota snapshots, catch-up, deletion, ID reuse and restart",async()=>temporary(async root=>{
+  const store=await Store.open(root);
+  const makeHandler=()=>createHandler(store,new Collectors(loadConfig({}),store));
+  let handle=makeHandler();
+  const server=Bun.serve({port:0,hostname:"127.0.0.1",fetch:request=>handle(request)});
+  try{
+    const url=new URL("/api/quota/history",server.url).href;
+    const insert=(id:number,time:string)=>{
+      const point={observedAt:time,accountName:"Test account",authIndex:"one",scope:"main",kind:"weekly",usedPercent:10};
+      store.db.run("INSERT OR REPLACE INTO quota VALUES(?, 'test', ?, 'one', 'weekly', 'main', ?)",[id,time,JSON.stringify(point)]);
+    };
+    for(let i=1;i<=100;i++)insert(i,"2026-01-03");
+    const compressed=await fetch(url,{headers:{"Accept-Encoding":"gzip"},decompress:false});
+    expect(compressed.headers.get("Content-Encoding")).toBe("gzip");
+    const bytes=await compressed.bytes();
+    expect(bytes.length).toBeLessThan(Bun.gunzipSync(bytes).length/10);
+    const cached=await fetch(url,{headers:{"If-None-Match":compressed.headers.get("ETag")!}});
+    expect(cached.status).toBe(304);expect(await cached.text()).toBe("");
+    const reader=changeReader(url,"observedAt"),read=()=>reader(new AbortController().signal);
+    const first=await read();expect(first).toHaveLength(100);
+    expect(await read()).toBe(first);
+    const snapshot=await (await fetch(url+"?changes=1")).json();
+    const since=url+"?changes=1&since="+snapshot.cursor;
+    insert(3,"2026-01-01");store.db.run("DELETE FROM quota WHERE id=2");
+    const patch=await (await fetch(since)).json();
+    expect(patch.deleted).toEqual([2]);expect(patch.rows.map((row:any)=>row.id)).toEqual([3]);
+    // Another tab advanced the journal while this reader was disconnected.
+    insert(2,"2026-01-02");store.db.run("DELETE FROM quota WHERE id=100");
+    const result=await read();
+    expect(result.map(row=>row.id)).toEqual(store.quotaRows().map(row=>row.id));
+    expect(result[0].observedAt).toBe("2026-01-01");
+    expect(await read()).toBe(result);
+    handle=makeHandler();store.db.run("DELETE FROM quota WHERE id>5");
+    expect((await read()).map(row=>row.id)).toEqual([3,2,1,4,5]);
+  }finally{await server.stop(true);store.close();}
+}));
+
+test("value feed sends only matching fields and updates when prices arrive",async()=>temporary(async root=>{
+  const store=await Store.open(root);
+  try{
+    store.pricing=new Pricing(root);
+    const handle=createHandler(store,new Collectors(loadConfig({}),store));
+    const get=(since="")=>handle(new Request("http://localhost/api/usage/costs?changes=1&since="+since));
+    const timestamp="2026-03-01T00:00:00Z";
+    const usage={timestamp,authIndex:"one",provider:"openai",model:"m",input:5,output:0,total:5,cached:0,cacheWrite:0,uncached:5};
+    store.db.run("INSERT INTO usage VALUES(1,'sample',?,'m','openai',0,?)",[timestamp,JSON.stringify(usage)]);
+    const snapshot=await get().json();
+    expect(snapshot.rows).toEqual([{id:1,timestamp,authIndex:"one",cost:{usd:null,basis:null}}]);
+    expect(get(snapshot.cursor).status).toBe(204);
+    store.pricing.snapshots.push({version:1,observedAt:timestamp,sourceUrl:"",commit:"test",hash:"test",models:{m:{provider:"openai",rates:{input_cost_per_token:1,output_cost_per_token:1}}}});
+    const delta=await get(snapshot.cursor).json();
+    expect(delta.reset).toBe(false);expect(delta.rows[0].cost).toEqual({usd:5,basis:"observed"});
+    store.db.run("DELETE FROM usage");
+    expect((await get(delta.cursor).json()).deleted).toEqual([1]);
+  }finally{store.close();}
 }));

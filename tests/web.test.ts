@@ -95,7 +95,7 @@ test("cost cards show unavailable and partial estimates without turning pricing 
   }
 });
 
-test("account value tab loads every request page and calculates in the browser",async()=>{
+test("account value tab loads compact costs and calculates in the browser",async()=>{
   const assets=await buildAssets();
   expect(assets["/value"].body).toContain('id="value-view"');
   class Element {
@@ -112,15 +112,14 @@ test("account value tab loads every request page and calculates in the browser",
     Date:class extends Date {static now(){return Date.parse("2026-12-13");}},document:{getElementById:get,createElement:()=>new Element(),createElementNS:()=>new Element(),documentElement:new Element(),activeElement:null},location:{pathname:"/value"},window:{addEventListener(){}},
     localStorage:{getItem(){return null;},setItem(){}},matchMedia:()=>({matches:false}),URLSearchParams,AbortController,
     async fetch(path:string){paths.push(path);return {ok:true,async json(){
-      if(path.includes("quota/history"))return {points};
-      if(path.includes("quota/accounts"))return {accounts:[{authIndex:"one",name:"Account"}]};
-      if(path.includes("usage/requests")){const offset=Number(new URLSearchParams(path.split("?")[1]).get("offset"));return {rows:requests.slice(offset,offset+200),total:requests.length};}
+      if(path.includes("quota/history"))return snapshot(points);
+      if(path.includes("usage/costs"))return snapshot(requests);
       return {usage:job,quota:job,accounts:[],history:{lastError:null}};
     }};},setInterval(){},
   });
   await Bun.sleep(0);
   expect(get("message").textContent).toBe("");
-  expect(paths.filter(path=>path.includes("usage/requests"))).toHaveLength(2);
+  expect(paths.filter(path=>path.includes("usage/costs"))).toHaveLength(1);
   expect(get("value-windows").children[0].children[4].textContent).toBe("$1,005.00");
   expect(get("value-charts").children).toHaveLength(1);
   expect(get("value-charts").children[0].children[0].children[0].textContent).toBe("Account · 5-hour");
@@ -213,9 +212,8 @@ test("Through filters preserve hidden successor resets for estimates and chart b
       Date:class extends Date {static now(){return Date.parse("2026-12-13");}},document:{getElementById:get,createElement:()=>new Element(),createElementNS:()=>new Element(),documentElement:new Element(),activeElement:null},location:{pathname:"/value"},window:{addEventListener(){}},
       localStorage:{getItem(){return null;},setItem(){}},matchMedia:()=>({matches:false}),URLSearchParams,AbortController,
       async fetch(path:string){return {ok:true,async json(){
-        if(path.includes("quota/history"))return {points};
-        if(path.includes("quota/accounts"))return {accounts:[{authIndex:"one",name:"Account"}]};
-        if(path.includes("usage/requests"))return {total:1,rows:[{authIndex:"one",timestamp:"2026-12-12T00:50:00Z",cost:{usd:10}}]};
+        if(path.includes("quota/history"))return snapshot(points);
+        if(path.includes("usage/costs"))return snapshot([{authIndex:"one",timestamp:"2026-12-12T00:50:00Z",cost:{usd:10}}]);
         return {usage:job,quota:job,accounts:[],history:{lastError:null}};
       }};},setInterval(){},
     });
@@ -227,4 +225,26 @@ test("Through filters preserve hidden successor resets for estimates and chart b
     const ranges=get("value-charts").children[0].children[1].children[0].children.filter(child=>child.attrs["aria-label"]);
     expect(ranges[0].attrs["aria-label"]).toContain("2026-12-12 00:30:00 UTC");
   }
+});
+
+function snapshot(rows:any[]){return {cursor:"first",reset:true,deleted:[],rows:rows.map((row,id)=>({...row,id}))};}
+
+test("polling pauses while hidden, cancels pending work and resumes without overlap",async()=>{
+  const assets=await buildAssets();
+  const events:Record<string,()=>void>={},signals:AbortSignal[]=[];
+  const listen=(name:string,handler:()=>void)=>{events[name]=handler;};
+  const get=()=>({value:"",dataset:{},append(){},setAttribute(){},removeAttribute(){}});
+  const document={hidden:true,addEventListener:listen,getElementById:get,createElement:get,documentElement:get()};
+  new Script(assets["/app.js"].body).runInNewContext({
+    document,location:{pathname:"/quota"},window:{addEventListener:listen},
+    localStorage:{getItem(){return null;},setItem(){}},matchMedia:()=>({matches:false}),URLSearchParams,AbortController,
+    fetch(_path:string,init:any){signals.push(init.signal);return new Promise(()=>{});},
+    setInterval(callback:()=>void,delay:number){expect(delay).toBe(60000);events.tick=callback;},
+  });
+  events.tick();events.online();expect(signals).toHaveLength(0);
+  document.hidden=false;events.visibilitychange();events.tick();events.online();
+  expect(signals).toHaveLength(2);
+  document.hidden=true;events.visibilitychange();events.tick();
+  expect(signals.every(signal=>signal.aborted)).toBe(true);
+  document.hidden=false;events.visibilitychange();expect(signals).toHaveLength(4);
 });

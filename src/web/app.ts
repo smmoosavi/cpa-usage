@@ -1,3 +1,5 @@
+import {quotaChoices} from "../models/quota-choices";
+import {changeReader} from "./changes";
 import {bindCalendar,instant,local,zone} from "./calendar";
 import {bindRange} from "./date-range";
 import {renderSessions,bindSessions,sessionQuery} from "./sessions";
@@ -24,18 +26,19 @@ function renderStatus(status:any){
   $("account-status").replaceChildren(...status.accounts.filter((account:any)=>!$("q-account").value||account.authIndex===$("q-account").value).map((account:any)=>health(account.name,account)));
   $("history-warnings").hidden=!status.history?.lastError;$("warnings").textContent=status.history?.lastError??"";
 }
-function query(prefix=""){
+function query(){
   const params=new URLSearchParams();
-  if(!prefix){
-    const {from,to}=usageRange.read();
-    if(Number.isFinite(from))params.set("from",new Date(from).toISOString());
-    if(Number.isFinite(to))params.set("to",new Date(to).toISOString());
-  }
-  for(const key of prefix?["account","kind","scope"]:["model","provider","status","search"]){const value=$(prefix+key).value;if(value)params.set(key,value);}
+  const {from,to}=usageRange.read();
+  if(Number.isFinite(from))params.set("from",new Date(from).toISOString());
+  if(Number.isFinite(to))params.set("to",new Date(to).toISOString());
+  for(const key of ["model","provider","status","search"]){const value=$(key).value;if(value)params.set(key,value);}
   return params;
 }
-async function json(path:string,signal:AbortSignal){const response=await fetch(path,{signal,cache:"no-store"});if(!response.ok){let detail="Could not refresh data";try{detail=(await response.json()).error??detail;}catch{}throw new Error(detail);}return response.json();}
+async function json(path:string,signal:AbortSignal){const response=await fetch(path,{signal,cache:"no-cache"});if(!response.ok){let detail="Could not refresh data";try{detail=(await response.json()).error??detail;}catch{}throw new Error(detail);}return response.json();}
+const quotaHistory=changeReader("/api/quota/history","observedAt");
+const valueCosts=changeReader("/api/usage/costs","timestamp");
 async function refresh(){
+  if(document.hidden||window.navigator?.onLine===false)return;
   const current=++revision;controller?.abort();controller=new AbortController();const signal=controller.signal;
   refreshing=true;
   try{
@@ -53,39 +56,23 @@ async function refresh(){
     }else if(view()==="value"){
       const {from,to}=valueRange.read();
       if(from>=to)throw new Error("From must be earlier than through");
-      const filter=new URLSearchParams({scope:"main"});
-      if($("v-account").value)filter.set("account",$("v-account").value);
-      if($("v-kind").value)filter.set("kind",$("v-kind").value);
-      const [history,choices,status]=await Promise.all([json("/api/quota/history?"+filter,signal),json("/api/quota/accounts",signal),json("/api/status",signal)]);
-      // Keep reset boundaries outside the display range so filters cannot change estimates.
-      const points=history.points.filter((point:any)=>["weekly","5-hour","monthly"].includes(point.kind));
-      const requests:any[]=[];
-      if(points.length){
-        let earliest=Infinity,latest=-Infinity;
-        for(const point of points){const time=Date.parse(point.observedAt);earliest=Math.min(earliest,time);latest=Math.max(latest,time);}
-        const params=new URLSearchParams({from:new Date(earliest).toISOString(),to:new Date(latest+1).toISOString(),limit:"200"});
-        if($("v-account").value)params.set("account",$("v-account").value);
-        let total:number|undefined;
-        do{
-          params.set("offset",String(requests.length));
-          const page=await json("/api/usage/requests?"+params,signal);
-          if(total!==undefined&&total!==page.total)throw new Error("Usage history changed while loading");
-          total=page.total;requests.push(...page.rows);
-          if(!page.rows.length&&requests.length<page.total)throw new Error("Usage history is incomplete");
-        }while(requests.length<total!);
-      }
-      if(current!==revision)return;renderValue(points,requests,choices,from,to);renderStatus(status);
+      // Keep complete reset boundaries and only the request fields used by estimateWindows.
+      const [history,requests,status]=await Promise.all([quotaHistory(signal),valueCosts(signal),json("/api/status",signal)]);
+      const points=history.filter(point=>(!$("v-account").value||point.authIndex===$("v-account").value)&&(!$("v-kind").value||point.kind===$("v-kind").value));
+      if(current!==revision)return;renderValue(points,requests,quotaChoices(history),from,to);renderStatus(status);
     }else{
       // Hidden observations can establish a refill just outside the selected dates.
-      const filter=query("q-");
+      const account=$("q-account").value,kind=$("q-kind").value,scope=$("q-scope").value;
       const {from,to}=quotaRange.read();
       if(from>=to)throw new Error("From must be earlier than through");
-      const [history,choices,status]=await Promise.all([json("/api/quota/history?"+filter,signal),json("/api/quota/accounts",signal),json("/api/status",signal)]);
-      if(current!==revision)return;renderQuota(history,choices,from,to);renderStatus(status);
+      const [history,status]=await Promise.all([quotaHistory(signal),json("/api/status",signal)]);
+      if(current!==revision)return;
+      const points=history.filter(point=>(!account||point.authIndex===account)&&(!kind||point.kind===kind)&&(!scope||point.scope===scope));
+      renderQuota({points},quotaChoices(history),from,to);renderStatus(status);
     }
     $("message").hidden=true;$("updated").textContent="Updated "+instant(Date.now()).slice(11)+" "+zone();
   }catch(error){if(current!==revision||signal.aborted)return;$("message").hidden=false;$("message").textContent=(error instanceof Error?error.message:"Refresh failed")+". Retrying automatically; previous data remains visible.";$("updated").textContent="Unable to refresh";}
-  finally{if(current===revision)refreshing=false;}
+  finally{if(current===revision){controller?.abort();refreshing=false;}}
 }
 function show(){for(const name of ["usage","quota","value","sessions"]){$(name+"-view").hidden=name!==view();if(name===view())$(name+"-tab").setAttribute("aria-current","page");else $(name+"-tab").removeAttribute("aria-current");}void refresh();}
 for(const name of ["usage","quota","value","sessions"])$(name+"-tab").onclick=(event:MouseEvent)=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();history.pushState(null,"","/"+name);show();};
@@ -98,7 +85,7 @@ bindCalendar(()=>{offset=0;void refresh();});
 for(const id of ["model","provider","status"])$(id).onchange=()=>{offset=0;void refresh();};
 for(const id of ["q-account","q-kind","q-scope"])$(id).onchange=()=>void refresh();
 for(const id of ["v-account","v-kind"])$(id).onchange=()=>void refresh();
-let debounce:ReturnType<typeof setTimeout>;$("search").oninput=()=>{offset=0;revision++;controller?.abort();clearTimeout(debounce);debounce=setTimeout(()=>void refresh(),200);};
+let debounce:ReturnType<typeof setTimeout>;$("search").oninput=()=>{offset=0;revision++;controller?.abort();refreshing=false;clearTimeout(debounce);debounce=setTimeout(()=>void refresh(),200);};
 $("usage-reset").onclick=()=>{for(const id of ["model","provider","status","search"])$(id).value="";usageRange.reset();};
 $("quota-reset").onclick=()=>{for(const id of ["q-account","q-kind","q-scope"])$(id).value="";quotaRange.reset();};
 $("value-reset").onclick=()=>{for(const id of ["v-account","v-kind"])$(id).value="";valueRange.reset();};
@@ -106,4 +93,13 @@ $("previous").onclick=()=>{offset=Math.max(0,offset-50);void refresh();};$("next
 function theme(value:string){document.documentElement.dataset.theme=value;$("theme").textContent=value==="dark"?"Light mode":"Dark mode";try{localStorage.setItem("theme",value);}catch{}}
 let preferred;try{preferred=localStorage.getItem("theme");}catch{}
 theme(preferred==="dark"||preferred==="light"?preferred:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");$("theme").onclick=()=>theme(document.documentElement.dataset.theme==="dark"?"light":"dark");
-setInterval(()=>{if(!refreshing)void refresh();},10000);show();
+function pause(){revision++;controller?.abort();refreshing=false;}
+window.addEventListener("offline",pause);
+document.addEventListener?.("visibilitychange",()=>{
+  if(document.hidden)pause();
+  else void refresh();
+});
+window.addEventListener("online",()=>{if(!refreshing)void refresh();});
+// History is indexed each minute. Usage headers can change quota between API polls.
+setInterval(()=>{if(!document.hidden&&!refreshing)void refresh();},60000);
+show();

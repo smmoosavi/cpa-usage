@@ -216,16 +216,29 @@ export class Store {
     const values = (column: string) => (this.db.query(`SELECT DISTINCT ${column} AS value FROM usage ORDER BY ${column}`).all() as { value: string }[]).map(row => row.value);
     return { models: values("model"), providers: values("provider") };
   }
+  changeVersion(){
+    return JSON.stringify([this.db.query("SELECT total_changes()").get(),this.db.query("PRAGMA data_version").get()]);
+  }
+  valueCosts(){
+    const rows=this.db.query("SELECT id,data FROM usage WHERE timestamp IS NOT NULL AND json_extract(data,'$.authIndex') IS NOT NULL").all() as {id:number;data:string}[];
+    return rows.map(({id,data})=>{
+      const usage=JSON.parse(data),{usd,basis}=this.estimate(usage);
+      return {id,authIndex:usage.authIndex,timestamp:usage.timestamp,cost:{usd,basis}};
+    });
+  }
   quotaHistory(filter: QuotaFilter = {}) {
+    return this.quotaRows(filter).map(({id,...point})=>point);
+  }
+  quotaRows(filter: QuotaFilter = {}) {
     const clauses: string[] = [], params: string[] = [];
     for (const [field, operator, value] of [["observed_at", ">=", iso(filter.from)], ["observed_at", "<", iso(filter.to)], ["auth_index", "=", filter.account], ["kind", "=", filter.kind], ["scope", "=", filter.scope]] as const) {
       if (value) { clauses.push(`${field} ${operator} ?`); params.push(value); }
     }
     const metadata=this.db.query("SELECT auth_index,account_name,known_plan AS plan_type FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY auth_index ORDER BY observed_at DESC,source DESC) AS position,FIRST_VALUE(plan_type) OVER (PARTITION BY auth_index ORDER BY plan_type IS NULL,observed_at DESC,source DESC) AS known_plan FROM quota_metadata) WHERE position=1").all() as {auth_index:string;account_name:string;plan_type:string|null}[];
     const accounts=new Map(metadata.map(account=>[account.auth_index,account]));
-    return (this.db.query(`SELECT data FROM quota ${clauses.length ? `WHERE ${clauses.join(" AND ")}` : ""} ORDER BY observed_at,id`).all(...params) as { data: string }[]).map(row => {
+    return (this.db.query(`SELECT id,data FROM quota ${clauses.length ? `WHERE ${clauses.join(" AND ")}` : ""} ORDER BY observed_at,id`).all(...params) as { id:number; data: string }[]).map(row => {
       const point=JSON.parse(row.data) as QuotaPoint,account=accounts.get(point.authIndex);
-      return account?{...point,accountName:account.account_name,planType:point.planType??account.plan_type}:point;
+      return {...point,id:row.id,accountName:account?.account_name??point.accountName,planType:point.planType??account?.plan_type??null};
     });
   }
   latestQuotaObservations() {
