@@ -1,3 +1,4 @@
+import {reportReader} from "./reports";
 import {quotaChoices} from "../models/quota-choices";
 import {changeReader} from "./changes";
 import {bindCalendar,instant,local,zone} from "./calendar";
@@ -35,6 +36,7 @@ function query(){
   return params;
 }
 async function json(path:string,signal:AbortSignal){const response=await fetch(path,{signal,cache:"no-cache"});if(!response.ok){let detail="Could not refresh data";try{detail=(await response.json()).error??detail;}catch{}throw new Error(detail);}return response.json();}
+const usageSummary=reportReader(),usageRequests=reportReader(),sessionReport=reportReader();
 const quotaHistory=changeReader("/api/quota/history","observedAt");
 const valueCosts=changeReader("/api/usage/costs","timestamp");
 async function refresh(){
@@ -45,12 +47,12 @@ async function refresh(){
     if(view()==="usage"){
       const filter=query(),requests=new URLSearchParams(filter);requests.set("limit","50");requests.set("offset",String(offset));
       if(local)filter.set("timeZone",zone());
-      const [summary,rows,status]=await Promise.all([json("/api/usage/summary?"+filter,signal),json("/api/usage/requests?"+requests,signal),json("/api/status",signal)]);
+      const [summary,rows,status]=await Promise.all([usageSummary("/api/usage/summary?"+filter,signal),usageRequests("/api/usage/requests?"+requests,signal),json("/api/status",signal)]);
       if(current!==revision)return;
       if(offset>0&&offset>=rows.total){offset=Math.max(0,Math.floor((rows.total-1)/50)*50);void refresh();return;}
       renderUsage(summary,rows,offset);renderStatus(status);
     }else if(view()==="sessions"){
-      const [data,status]=await Promise.all([json("/api/usage/sessions"+sessionQuery(),signal),json("/api/status",signal)]);
+      const [data,status]=await Promise.all([sessionReport("/api/usage/sessions"+sessionQuery(),signal),json("/api/status",signal)]);
       if(current!==revision)return;
       renderSessions(data);renderStatus(status);
     }else if(view()==="value"){

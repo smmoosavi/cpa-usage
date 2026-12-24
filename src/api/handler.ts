@@ -1,3 +1,4 @@
+import {Reports} from "./reports";
 import {quotaChoices} from "../models/quota-choices";
 import { Changes } from "./changes";
 import { logger } from "../logger";
@@ -5,6 +6,7 @@ import type { Collectors } from "../collectors/jobs";
 import { Store } from "../storage/store";
 export type Assets=Record<string,{body:string;contentType:string}>;
 export function createHandler(store:Store,collectors:Collectors,assets:Assets={},historyStatus:()=>unknown=()=>null) {
+  const reports=new Reports();
   const quota=new Changes(()=>store.quotaRows());
   const costs=new Changes(()=>store.valueCosts());
   const handle=(request:Request):Response=>{
@@ -22,6 +24,11 @@ export function createHandler(store:Store,collectors:Collectors,assets:Assets={}
     }
     const json=(data:unknown,status=200)=>send(JSON.stringify(data),"application/json;charset=utf-8",status);
     const url=new URL(request.url),path=url.pathname,params=url.searchParams;
+    function report(data:Record<string,unknown>){
+      if(!params.has("changes"))return json(data);
+      const update=reports.read(path,data,params.get("since"));
+      return update?json(update):new Response(null,{status:204,headers:{"Cache-Control":"no-store"}});
+    }
     if(request.method!=="GET"&&request.method!=="HEAD")return new Response("Method not allowed",{status:405,headers:{Allow:"GET, HEAD"}});
     try {
       const bounds={from:params.get("from")||undefined,to:params.get("to")||undefined};
@@ -41,15 +48,15 @@ export function createHandler(store:Store,collectors:Collectors,assets:Assets={}
       if(path==="/api/usage/sessions") {
         const day=params.get("date")??undefined;
         if(day!==undefined&&(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day))return json({error:"Invalid date"},400);
-        return json(store.sessions(day,timeZone));
+        return report(store.sessions(day,timeZone));
       }
       if(path==="/api/usage/summary"||path==="/api/usage/requests") {
         const filter={...bounds,account:params.get("account")||undefined,model:params.get("model")||undefined,provider:params.get("provider")||undefined,status:params.get("status")||undefined,search:params.get("search")||undefined};
         if(filter.status&&!['ok','failed'].includes(filter.status))return json({error:"Invalid status"},400);
-        if(path.endsWith("summary"))return json({...store.summary(filter,timeZone),choices:store.usageChoices(),pricing:store.pricing?.status()??{available:false}});
+        if(path.endsWith("summary"))return report({...store.summary(filter,timeZone),choices:store.usageChoices(),pricing:store.pricing?.status()??{available:false}});
         const limit=Number(params.get("limit")??50),offset=Number(params.get("offset")??0);
         if(!Number.isSafeInteger(limit)||limit<1||limit>200||!Number.isSafeInteger(offset)||offset<0)return json({error:"Invalid pagination"},400);
-        return json(store.requests(filter,limit,offset));
+        return report(store.requests(filter,limit,offset));
       }
       if(path==="/api/quota/history")return json({points:store.quotaHistory({...bounds,account:params.get("account")||undefined,scope:params.get("scope")||undefined,kind:params.get("kind")||undefined})});
       if(path==="/api/quota/accounts")return json(quotaChoices(store.quotaHistory()));

@@ -127,7 +127,12 @@ They keep observations outside the selected dates to identify refills accurately
 Later refreshes transfer only changed rows and deleted IDs. Account value also
 loads a compact record of each dated request with an account and its estimated cost.
 A page reload, server restart, or a gap beyond the last 64 change batches triggers
-a fresh snapshot. Other reports and assets use private HTTP cache revalidation.
+a fresh snapshot.
+
+Usage and Sessions reuse unchanged request rows, timeline events, session bounds,
+and summary groups. Each refresh uses the browser’s last report as its starting
+point. If the server has evicted that report or restarted, it sends a fresh copy.
+The regular API endpoints still return complete reports without `changes=1`.
 
 ### API cost
 
