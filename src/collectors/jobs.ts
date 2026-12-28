@@ -5,6 +5,9 @@ import type { Config } from "../config";
 import { Store } from "../storage/store";
 import { extractQuota, quotaAccounts, type QuotaResponse, type QuotaSnapshot } from "../models/quota";
 
+import { failure } from "../models/failure";
+
+class AuthenticationError extends Error {}
 export type Job = { running:boolean; lastAttempt:string|null; lastSuccess:string|null; lastError:string|null; nextAttempt:string|null };
 const job = ():Job => ({running:false,lastAttempt:null,lastSuccess:null,lastError:null,nextAttempt:null});
 const now = () => new Date().toISOString();
@@ -45,7 +48,7 @@ export class Collectors {
   private async retry<T>(operation:()=>Promise<T>) {
     for(let attempt=0;;attempt++) {
       try{return await operation();}
-      catch(error){if(this.controller.signal.aborted||attempt===2)throw error;await this.wait(this.config.retryDelayMs);}
+      catch(error){if(this.controller.signal.aborted||error instanceof AuthenticationError||attempt===2)throw error;await this.wait(this.config.retryDelayMs);}
     }
   }
   start() {
@@ -112,6 +115,10 @@ export class Collectors {
             const envelope=parseJson(result.raw,"API-call envelope");
             const status=Number(envelope.status_code);
             logger.debug(`[quota] account=${account.authIndex} GET ${url} ${status}`);
+            if(status===401||status===403){
+              const code=failure(status,envelope.body)?.errorCode;
+              throw new AuthenticationError(`Upstream HTTP ${status}${code?" ("+code+")":""}: ${url.split("?")[0]}${url.includes("?account_id=")?"?account_id=[redacted]":""}`);
+            }
             if(!Number.isFinite(status)||status<200||status>=300)throw new Error(`Upstream HTTP ${status}: ${url.replace(/([?&]account_id=)[^&]*/g,"$1[redacted]")}`);
             const body=typeof envelope.body==="string"?parseJson(envelope.body,"upstream body"):envelope.body;
             if(!body||typeof body!=="object"||Array.isArray(body))throw new Error("Invalid upstream JSON body");

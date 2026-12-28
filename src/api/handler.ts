@@ -34,7 +34,7 @@ export function createHandler(store:Store,collectors:Collectors,assets:Assets={}
       const bounds={from:params.get("from")||undefined,to:params.get("to")||undefined};
       for(const value of Object.values(bounds))if(value&&!Number.isFinite(Date.parse(value)))return json({error:"Invalid timestamp bound"},400);
       if(bounds.from&&bounds.to&&Date.parse(bounds.from)>=Date.parse(bounds.to))return json({error:"from must be earlier than to"},400);
-      if(path==="/api/status")return json({startedAt,now:new Date().toISOString(),...collectors.status(),history:historyStatus(),pricing:store.pricing?.status()??{available:false}});
+      if(path==="/api/status")return json({startedAt,now:new Date().toISOString(),...collectors.status(),authEvents:store.authEvents(),history:historyStatus(),pricing:store.pricing?.status()??{available:false}});
       const timeZone=(path==="/api/usage/sessions"||path==="/api/usage/summary")&&params.get("timeZone")||"UTC";
       if(timeZone!=="UTC"){
         try{Temporal.Now.zonedDateTimeISO(timeZone);}

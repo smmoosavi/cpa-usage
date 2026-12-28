@@ -141,14 +141,17 @@ test("unavailable collectors do not stop HTTP serving and can be shut down durin
 
 test("subscription failures include the endpoint without exposing the account ID",async()=>temporary(async root=>{
   const accountId="PRIVATE_ACCOUNT_ID";
+  let calls=0;
   const endpoint=Bun.serve({hostname:"127.0.0.1",port:0,fetch(request){
     if(new URL(request.url).pathname.endsWith("credentials"))return Response.json({files:[{provider:"codex",auth_index:"one",chatgpt_account_id:accountId}]});
-    return Response.json({status_code:401,body:"unauthorized"});
+    calls++; return Response.json({status_code:401,body:JSON.stringify({error:{code:"token_revoked",message:accountId}})});
   }});
   const app=await startServer({...loadConfig({PRICING:"false"},root),port:0,password:"test",managementUrl:endpoint.url.href.replace(/\/$/,""),retryDelayMs:1},{},false);
   try {
     await app.collectors.runQuota();
     const status=await(await fetch(new URL("/api/status",app.server.url))).text();
+    expect(calls).toBe(3);
+    expect(JSON.parse(status).authEvents).toMatchObject([{status:401,code:"token_revoked",account:"one"}]);
     expect(status).toContain("https://chatgpt.com/backend-api/subscriptions?account_id=[redacted]");
     expect(status).not.toContain(accountId);
   }finally{await app.close();await endpoint.stop(true);}

@@ -105,3 +105,21 @@ test("local summaries use actual hour boundaries and retain repeated hours",asyn
     expect(store.summary({from:"2026-12-01"}).totals).toEqual(local.totals);
   }finally{store.close();}
 }));
+
+test("auth history survives recovery and reindexing without copying provider messages",async()=>temporary(async root=>{
+  let store=await Store.open(root);
+  const failed={...raw(),failed:true,auth_index:"one",fail:{status_code:401,body:JSON.stringify({error:{code:"auth_unavailable",message:"PRIVATE"}})}};
+  const name=await store.save("usage",JSON.stringify([failed,{...failed,fail:{status_code:429,body:"rate limited"}}]));
+  await store.save("usage",JSON.stringify([raw("2026-12-12T00:00:00Z")]));
+  store.close();
+  store=await Store.open(root);
+  try {
+    await store.sync();
+    expect(store.authEvents()).toMatchObject([{account:"one",status:401,code:"auth_unavailable"}]);
+    expect(store.requests().rows).toContainEqual(expect.objectContaining({statusCode:401,errorCode:"auth_unavailable"}));
+    expect(JSON.stringify(store.requests())).not.toContain("PRIVATE");
+    await Bun.write(join(root,"usage",name),"[]");
+    await store.sync();
+    expect(store.authEvents()).toEqual([]);
+  } finally {store.close();}
+}));

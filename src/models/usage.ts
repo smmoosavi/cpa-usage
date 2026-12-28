@@ -1,5 +1,7 @@
+import { failure } from "./failure";
 type RecordData = Record<string, any>;
 export type Usage = {
+  statusCode?: number; errorCode?: string | null;
   authIndex?: string | null;
   sessionId?: string | null; parentSessionId?: string | null;
   timestamp: string | null; model: string; provider: string; failed: boolean;
@@ -30,6 +32,7 @@ export function extract(raw: RecordData): Usage {
     sessionId: sessionKey(raw.session_id), parentSessionId: sessionKey(raw.parent_session_id),
     timestamp: Number.isFinite(time) ? new Date(time).toISOString() : null,
     model: label(raw.model), provider: label(raw.provider), failed: raw.failed === true,
+    ...(raw.failed === true ? failure(raw.fail?.status_code, raw.fail?.body) : undefined),
     input, output, total, cached, cacheWrite,
     uncached: number(breakdown.input?.uncached_tokens) ?? Math.max(0, input - cached - cacheWrite),
     unclassified: number(breakdown.unclassified_tokens) ?? Math.max(0, total - input - output),

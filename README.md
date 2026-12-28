@@ -48,6 +48,8 @@ Run `bun ./cpa-usage --version` to print the version shown in the report footer.
 
 ### Collection
 
+The dashboard shows the latest 50 HTTP 401 and 403 failures under Authentication history. Matching endpoint failures within a quota poll share one entry. Upstream 401 and 403 responses wait until the next scheduled quota poll. Failed requests show the HTTP status and structured error code when available. Raw error messages stay out of the report.
+
 By default, the app collects usage continuously and checks quotas at startup and every 10 minutes.
 Hover over a quota point to see its source.
 

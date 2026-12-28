@@ -23,6 +23,12 @@ function health(label:string,state:any){
   if(state.lastError)node.append(make("small",state.lastError,"error-text"));return node;
 }
 function renderStatus(status:any){
+  const events=status.authEvents??[];
+  $("auth-history").hidden=!events.length;
+  $("auth-events").replaceChildren(...events.map((event:any)=>{
+    const account=status.accounts.find((a:any)=>a.authIndex===event.account);
+    return make("p",[time(event.timestamp),account?.name??event.account??"Unknown account",event.operation,"HTTP "+event.status,event.code].filter(Boolean).join(" · "));
+  }));
   $("collector-status").replaceChildren(health("Usage",status.usage),health("Quota",status.quota));
   $("account-status").replaceChildren(...status.accounts.filter((account:any)=>!$("q-account").value||account.authIndex===$("q-account").value).map((account:any)=>health(account.name,account)));
   $("history-warnings").hidden=!status.history?.lastError;$("warnings").textContent=status.history?.lastError??"";

@@ -4,6 +4,7 @@ import { copyFile, mkdir, readFile, readdir, rename } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { extract, type Usage } from "../models/usage";
 import type { Pricing } from "../pricing/catalog";
+import { quotaFailure } from "../models/failure";
 import { extractQuota, extractHeaderQuota, type QuotaPoint, type QuotaSnapshot } from "../models/quota";
 
 export type UsageFilter = { from?: string; to?: string; account?: string; model?: string; provider?: string; status?: string; search?: string };
@@ -40,6 +41,11 @@ export class Store {
         WHERE timestamp IS NOT NULL;
       CREATE INDEX IF NOT EXISTS usage_model ON usage(model);
       CREATE INDEX IF NOT EXISTS usage_provider ON usage(provider);
+      CREATE TABLE IF NOT EXISTS auth_events (
+        source TEXT NOT NULL, observed_at TEXT NOT NULL, account TEXT, operation TEXT NOT NULL,
+        status INTEGER NOT NULL, code TEXT);
+      CREATE INDEX IF NOT EXISTS auth_source ON auth_events(source);
+      CREATE INDEX IF NOT EXISTS auth_time ON auth_events(observed_at DESC);
       CREATE TABLE IF NOT EXISTS quota (
         id INTEGER PRIMARY KEY, source TEXT NOT NULL, observed_at TEXT NOT NULL, auth_index TEXT NOT NULL,
         kind TEXT NOT NULL, scope TEXT NOT NULL, data TEXT NOT NULL);
@@ -92,7 +98,7 @@ export class Store {
   async indexFile(kind: "usage" | "quota", name: string) {
     const raw = await readFile(join(this.directory, kind, name), "utf8");
     // Changing the normalized format transparently reindexes existing raw files.
-    const hash = digest((kind==="usage"?"sessions-v4\0":"header-quota-v2\0")+raw);
+    const hash = digest((kind==="usage"?"sessions-v5\0":"header-quota-v3\0")+raw);
     const previous = this.db.query("SELECT digest FROM sources WHERE kind=? AND name=?").get(kind, name) as { digest: string } | null;
     if (previous?.digest === hash) return;
     let parsed:unknown;
@@ -112,6 +118,29 @@ export class Store {
     }
     this.db.transaction(() => {
       const quotaSource=`${kind}/${name}`;
+      this.db.query("DELETE FROM auth_events WHERE source=?").run(quotaSource);
+      const record = (at:string, account:string|null, operation:string, status:number, code:string|null) => {
+        if(status===401 || status===403)
+          this.db.query("INSERT INTO auth_events VALUES(?,?,?,?,?,?)").run(quotaSource,at,account,operation,status,code);
+      };
+      if(kind==="usage"){
+        for(const row of rows) if(row.timestamp && row.statusCode)
+          record(row.timestamp,row.authIndex??null,"Request",row.statusCode,row.errorCode??null);
+      }else{
+        const groups = new Map<string,string[]>();
+        for(const [endpoint,response] of Object.entries((parsed as QuotaSnapshot).responses)){
+          if(!response)continue;
+          const error=quotaFailure(response);
+          if(!error)continue;
+          const key=JSON.stringify(error);
+          if(!groups.has(key))groups.set(key,[]);
+          groups.get(key)!.push(endpoint);
+        }
+        for(const [key,endpoints] of groups){
+          const {statusCode,errorCode}=JSON.parse(key);
+          record(metadata!.observedAt,metadata!.authIndex,"Quota · "+endpoints.join(", "),statusCode,errorCode);
+        }
+      }
       this.db.query("DELETE FROM quota WHERE source=?").run(quotaSource);
       if (kind === "usage") {
         this.db.query("DELETE FROM usage WHERE source=?").run(name);
@@ -135,6 +164,9 @@ export class Store {
     await rename(`${path}.tmp`, path);
     await this.indexFile(kind, name);
     return name;
+  }
+  authEvents() {
+    return this.db.query("SELECT observed_at AS timestamp, account, operation, status, code FROM auth_events ORDER BY observed_at DESC, rowid DESC LIMIT 50").all();
   }
   private usageWhere(filter: UsageFilter) {
     const clauses: string[] = [], params: string[] = [];
