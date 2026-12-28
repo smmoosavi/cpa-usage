@@ -4,7 +4,7 @@ import {windowsFor,headerDriftMs} from "./quota-windows";
 import {$,make,instant,full,cards,options,updateChart,reportOrder} from "./shared";
 import {valueChart} from "./value-chart";
 
-type RequestCost={authIndex?:string|null;timestamp:string|null;cost:{usd:number|null;basis?:string|null}};
+export type RequestCost={authIndex?:string|null;timestamp:string|null;cost:{usd:number|null;basis?:string|null}};
 export type WindowValue={account:string;name:string;kind:string;start:number;end:number;effectiveEnd?:number;observations:number;consumed:number;cost:number;requests:number;assumed:number;usd:number|null;lowerUsd:number|null;upperUsd:number|null;reason:string};
 
 // Reset grouping is shared with the quota report; all value calculations stay in the browser.

@@ -1,3 +1,4 @@
+import {renderWeekly} from "./weekly";
 import {reportReader} from "./reports";
 import {quotaChoices} from "../models/quota-choices";
 import {changeReader} from "./changes";
@@ -10,7 +11,7 @@ import {renderQuota} from "./quota";
 import {renderValue} from "./value";
 
 let offset=0,revision=0,refreshing=false,controller:AbortController|null=null;
-const view=()=>location.pathname==="/sessions"?"sessions":location.pathname==="/value"?"value":location.pathname==="/quota"?"quota":"usage";
+const view=()=>location.pathname==="/weekly"?"weekly":location.pathname==="/sessions"?"sessions":location.pathname==="/value"?"value":location.pathname==="/quota"?"quota":"usage";
 const time=(value:string|null)=>value?instant(value)+" "+zone():"Not yet";
 function health(label:string,state:any){
   const enabled=state.enabled!==false;
@@ -61,6 +62,12 @@ async function refresh(){
       const [data,status]=await Promise.all([sessionReport("/api/usage/sessions"+sessionQuery(),signal),json("/api/status",signal)]);
       if(current!==revision)return;
       renderSessions(data);renderStatus(status);
+    }else if(view()==="weekly"){
+      const {from,to}=weeklyRange.read();
+      if(from>=to)throw new Error("From must be earlier than through");
+      const [history,requests,status]=await Promise.all([quotaHistory(signal),valueCosts(signal),json("/api/status",signal)]);
+      if(current!==revision)return;
+      renderWeekly(history,requests,from,to);renderStatus(status);
     }else if(view()==="value"){
       const {from,to}=valueRange.read();
       if(from>=to)throw new Error("From must be earlier than through");
@@ -82,16 +89,19 @@ async function refresh(){
   }catch(error){if(current!==revision||signal.aborted)return;$("message").hidden=false;$("message").textContent=(error instanceof Error?error.message:"Refresh failed")+". Retrying automatically; previous data remains visible.";$("updated").textContent="Unable to refresh";}
   finally{if(current===revision){controller?.abort();refreshing=false;}}
 }
-function show(){for(const name of ["usage","quota","value","sessions"]){$(name+"-view").hidden=name!==view();if(name===view())$(name+"-tab").setAttribute("aria-current","page");else $(name+"-tab").removeAttribute("aria-current");}void refresh();}
-for(const name of ["usage","quota","value","sessions"])$(name+"-tab").onclick=(event:MouseEvent)=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();history.pushState(null,"","/"+name);show();};
+function show(){for(const name of ["usage","quota","weekly","value","sessions"]){$(name+"-view").hidden=name!==view();if(name===view())$(name+"-tab").setAttribute("aria-current","page");else $(name+"-tab").removeAttribute("aria-current");}void refresh();}
+for(const name of ["usage","quota","weekly","value","sessions"])$(name+"-tab").onclick=(event:MouseEvent)=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();history.pushState(null,"","/"+name);show();};
 window.addEventListener("popstate",show);
 bindSessions(refresh);
 const usageRange=bindRange("",()=>{offset=0;void refresh();});
 const quotaRange=bindRange("q-",refresh);
+const weeklyRange=bindRange("w-",refresh);
 const valueRange=bindRange("v-",refresh);
 bindCalendar(()=>{offset=0;void refresh();});
 for(const id of ["model","provider","status"])$(id).onchange=()=>{offset=0;void refresh();};
 for(const id of ["q-account","q-kind","q-scope"])$(id).onchange=()=>void refresh();
+$("w-account").onchange=()=>void refresh();
+$("weekly-reset").onclick=()=>{$("w-account").value="";weeklyRange.reset();};
 for(const id of ["v-account","v-kind"])$(id).onchange=()=>void refresh();
 let debounce:ReturnType<typeof setTimeout>;$("search").oninput=()=>{offset=0;revision++;controller?.abort();refreshing=false;clearTimeout(debounce);debounce=setTimeout(()=>void refresh(),200);};
 $("usage-reset").onclick=()=>{for(const id of ["model","provider","status","search"])$(id).value="";usageRange.reset();};

@@ -98,6 +98,7 @@ test("cost cards show unavailable and partial estimates without turning pricing 
 test("account value tab loads compact costs and calculates in the browser",async()=>{
   const assets=await buildAssets();
   expect(assets["/value"].body).toContain('id="value-view"');
+  expect(assets["/weekly"].body).toContain('id="weekly-view"');
   class Element {
     value="";textContent="";dataset={};style={};children:Element[]=[];hidden=false;
     get options(){return this.children;}append(...children:Element[]){this.children.push(...children);}
@@ -150,6 +151,17 @@ test("quota and value charts keep the same account and window order, including m
     const titles=(id:string)=>get(id).children.map(panel=>panel.children[0].children[0].textContent.replace(" · Codex", ""));
     expect(titles("quota-charts")).toEqual(["Alpha · 5-hour","Alpha · weekly","Alpha · monthly","Zulu · monthly"]);
     expect(titles("value-charts")).toEqual(titles("quota-charts"));
+    const {renderWeekly}=await import("../src/web/weekly");
+    const reset=Date.parse("2026-12-08T00:00:00Z");
+    renderWeekly(points,[{authIndex:"a",timestamp:"2026-12-01T00:30:00Z",cost:{usd:30}}],reset-86400000,reset);
+    const weeklyPaths=()=>get("weekly-charts").children[0].children[1].children[0].children.filter(n=>n.attrs.d).map(n=>n.attrs.d);
+    expect(weeklyPaths()).toEqual(["M90 205H976"]);
+    const nextWeek=points.filter(p=>p.kind==="weekly").map(p=>({...p,startAt:new Date(reset).toISOString(),endAt:"2026-12-15T00:00:00Z",observedAt:p.observedAt.replace("12-01","12-08")}));
+    renderWeekly([...points,...nextWeek,...nextWeek.map(p=>({...p,authIndex:"z",accountName:"Zulu"}))],[],reset-86400000,reset+86400000);
+    expect(titles("weekly-charts")).toEqual(["Alpha","Zulu"]);
+    expect(weeklyPaths().sort()).toEqual(["M533 250H976","M90 250H533"]);
+    renderWeekly(points,[],reset,Infinity);
+    expect(get("weekly-charts").children[0].textContent).toContain("No weekly quota windows");
 
     const axes=["quota-charts","value-charts"].flatMap(id=>get(id).children.map(panel=>
       panel.children[1].children[0].children.filter(node=>node.attrs.y==="279")
