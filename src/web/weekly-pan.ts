@@ -1,8 +1,5 @@
 import type {bindRange} from "./date-range";
 
-// Calendar weeks can include a daylight saving transition.
-export const isWeek=(duration:number)=>Math.abs(duration-7*86400000)<=3600000;
-
 export function bindWeeklyPan(root:HTMLElement,range:ReturnType<typeof bindRange>,draw:(from:number,to:number)=>void){
   let drag:{id:number,x:number,width:number}|undefined;
   let pending=0,frame=0,remainder=0;
@@ -20,14 +17,15 @@ export function bindWeeklyPan(root:HTMLElement,range:ReturnType<typeof bindRange
     if(frame)return;
     frame=requestAnimationFrame(()=>{
       frame=0;
-      const {from,to}=range.read();
+      // Use the rendered bounds, including the rounded edges of All time.
+      const from=Number(root.dataset.start),to=Number(root.dataset.end);
       const offset=pending*(to-from)+remainder;
       const delta=Math.round(offset);
       pending=0;
-      if(!isWeek(to-from))return;
+      if(!Number.isFinite(to-from)||to<=from)return;
       remainder=offset-delta;
       if(!delta)return;
-      const next=range.pan(delta);
+      const next=range.pan(delta,{from,to});
       if(next)draw(next.from,next.to);
     });
   }

@@ -1,9 +1,8 @@
 import {hourlyChart,hourlyCosts} from "./hourly-cost";
-import {isWeek} from "./weekly-pan";
 import type {QuotaPoint} from "../models/quota";
 import {estimateWindows,type RequestCost,type WindowValue} from "./value";
 import {absolute,calendarISO,wall,zone} from "./calendar";
-import {reportAxis,drawTimeAxis,numberAxis} from "./chart-axes";
+import {reportAxis,timeAxis,numberAxis} from "./chart-axes";
 import {$,make,options,instant,svgNode,updateChart} from "./shared";
 
 const money=(n:number)=>"$"+n.toFixed(2);
@@ -40,7 +39,6 @@ export function renderWeekly(points:QuotaPoint[],requests:RequestCost[],from:num
   const rows=estimateWindows(main.filter(p=>!account||p.authIndex===account),requests);
   // Reuse estimated windows and request steps across animation frames.
   const costs=hourlyCosts(requests);
-  const hourlyScales=new Map<string,Scale>();
   const cache=new Map<WindowValue,Series>();
   const root=$("weekly-charts");
   activeCharts.get(root)?.();
@@ -61,7 +59,6 @@ export function renderWeekly(points:QuotaPoint[],requests:RequestCost[],from:num
       groups.get(week.account)!.push(cache.get(week)!);
     }
     const charts=[...groups.values()].sort((a,b)=>a[0].week.name.localeCompare(b[0].week.name));
-    root.dataset.pannable=String(isWeek(to-from));
     const range=from+"/"+to;
     const previous=new Map<string,number>();
     for(const panel of root.children){
@@ -69,6 +66,10 @@ export function renderWeekly(points:QuotaPoint[],requests:RequestCost[],from:num
       if(plot&&(panning||plot.dataset.range===range) && plot.scrollWidth>plot.clientWidth)previous.set(plot.dataset.account,plot.scrollLeft);
     }
     const axis=charts.length?reportAxis(selected,[],from,to):undefined;
+    const start=axis?.start??from,end=axis?.end??to;
+    root.dataset.start=String(start);
+    root.dataset.end=String(end);
+    root.dataset.pannable=String(Number.isFinite(end-start)&&end>start);
     const views=charts.map(series=>{
       const account=series[0].week.account;
       const boxes=series.flatMap(s=>s.boxes).filter(b=>b.stop>from&&b.start<to);
@@ -76,23 +77,19 @@ export function renderWeekly(points:QuotaPoint[],requests:RequestCost[],from:num
       const target=numberAxis(maximum);
       const initial=panning?scales.get(account)??target:target;
       const hours=costs(account,axis!.start,axis!.end);
-      const hourlyTarget=numberAxis(hours.reduce((max,b)=>Math.max(max,b.total),0));
-      const hourlyInitial=panning?hourlyScales.get(account)??hourlyTarget:hourlyTarget;
-      return {series,account,boxes,target,initial,hours,hourlyTarget,hourlyInitial};
+      return {series,account,boxes,target,initial,hours};
     });
     const changed=(a:Scale,b:Scale)=>a.opacity||a.max!==b.max||a.ticks.length!==b.ticks.length;
-    const resize=views.some(v=>changed(v.initial,v.target)||changed(v.hourlyInitial,v.hourlyTarget));
+    const resize=views.some(v=>changed(v.initial,v.target));
     function paint(progress:number){
       const plots:HTMLElement[]=[];
       updateChart("weekly-charts",panning?range+"/"+progress:JSON.stringify([from,to,charts,views.map(v=>v.hours)]),()=>{
         if(!axis)return [make("p","No weekly quota windows overlap the selected dates.","notice")];
-        return views.map(({series,account,boxes,initial,target,hours,hourlyInitial,hourlyTarget})=>{
+        return views.map(({series,account,boxes,initial,target,hours})=>{
           const scale=interpolateScale(initial,target,progress);
           scales.set(account,scale);
           const panel=weeklyChart(series,axis,boxes,scale);
-          const hourlyScale=interpolateScale(hourlyInitial,hourlyTarget,progress);
-          hourlyScales.set(account,hourlyScale);
-          const hourly=hourlyChart(axis,hours,hourlyScale);
+          const hourly=hourlyChart(axis,hours,scale);
           panel.children[1].append(hourly);
           plots.push(panel.children[1]);
           return panel;
@@ -107,7 +104,6 @@ export function renderWeekly(points:QuotaPoint[],requests:RequestCost[],from:num
     // A refresh may reuse an unchanged chart without calling the builder.
     for(const view of views){
       scales.set(view.account,view.initial);
-      hourlyScales.set(view.account,view.hourlyInitial);
     }
     paint(0);
     if(!resize)return;
@@ -157,15 +153,19 @@ function weeklyChart(series:Series[],axis:ReturnType<typeof reportAxis>,boxes:Se
   wrap.dataset.account=account;
   const svg=svgNode("svg",{viewBox:"0 0 1000 300",role:"img","aria-label":name+" weekly usage and five-hour allowances in USD"});
   const {left,right,x,start,end}=axis;
-  if(isWeek(end-start)){
-    // Anchor labels to local midnight, including across daylight saving changes.
-    const day=86400000;
-    for(let d=Math.floor(wall(start)/day)*day;d<=wall(end)+day;d+=day){
-      const time=absolute(d),pos=x(time);
-      const opacity=Math.min(1,1+(pos-left)/20,1+(right-pos)/20);
-      if(opacity>0)svg.append(svgNode("text",{x:pos,y:279,"text-anchor":"middle",fill:"var(--muted)",opacity},calendarISO(time).slice(5,10)));
-    }
-  }else drawTimeAxis(svg,axis);
+  // Keep labels anchored to clock or calendar boundaries while panning.
+  const day=86400000;
+  const dates:number[]=[];
+  if(end-start>=3*day&&end-start<=9*day){
+    for(let d=Math.floor(wall(start)/day)*day;d<=wall(end)+day;d+=day)dates.push(absolute(d));
+  }else dates.push(...timeAxis(start,end));
+  for(const time of dates){
+    const pos=x(time),iso=calendarISO(time);
+    const label=end-start<3*day?iso.slice(5,16).replace("T"," "):axis.step>=28*day?iso.slice(0,7):iso.slice(5,10);
+    const inset=label.length>7?24:0;
+    const opacity=Math.min(1,(pos-left+18)/24,(right-pos+18-inset)/24);
+    if(opacity>0)svg.append(svgNode("text",{x:pos,y:279,"text-anchor":"middle",fill:"var(--muted)",opacity},label));
+  }
   const {max,ticks}=scale;
   const axisMoney=new Intl.NumberFormat(undefined,{style:"currency",currency:"USD",minimumFractionDigits:0,maximumSignificantDigits:14});
   const y=(n:number)=>250-225*n/max;

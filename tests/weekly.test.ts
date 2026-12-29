@@ -18,26 +18,26 @@ test("weekly steps isolate accounts, clip crossing windows and count resets once
   ]);
 });
 
-test("weekly panning keeps the span, batches wheel events and reverses fractional drags",async()=>{
+test.each([1,3,7,14,30,31,90])("panning keeps a %i-day span, batches wheel events and reverses fractional drags",async days=>{
   const {bindWeeklyPan}=await import("../src/web/weekly-pan");
   const original=globalThis.requestAnimationFrame;
   const frames:FrameRequestCallback[]=[];
   globalThis.requestAnimationFrame=callback=>frames.push(callback);
   try{
-    const week=604800000;
+    const span=days*86400000;
     let from=0;
-    const read=()=>({from,to:from+week});
+    const read=()=>({from,to:from+span});
     const range={read,reset(){},pan(delta:number){from+=delta;return read();}};
-    const root:any={dataset:{pannable:"true"},setPointerCapture(){}};
+    const root:any={dataset:{pannable:"true",start:"0",end:String(span)},setPointerCapture(){}};
     const target={closest:()=>({querySelector:()=>({getScreenCTM:()=>({a:1})})})};
-    bindWeeklyPan(root,range,(start,end)=>expect(end-start).toBe(week));
+    bindWeeklyPan(root,range,(start,end)=>expect(end-start).toBe(span));
     root.onpointerdown({target,button:0,isPrimary:true,pointerId:1,clientX:100});
     for(let i=1;i<=10;i++){
       root.onpointermove({pointerId:1,clientX:100+22*i});
       frames.shift()!(0);
     }
     root.onpointerup({pointerId:1});
-    expect(from).toBe(-Math.round(220*week/886));
+    expect(from).toBe(-Math.round(220*span/886));
     const wheel={target,deltaX:0,deltaY:110,preventDefault(){}};
     root.onwheel(wheel);
     expect(frames).toHaveLength(0);

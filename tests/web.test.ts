@@ -156,6 +156,10 @@ test("quota and value charts keep the same account and window order, including m
     renderWeekly(points,[{authIndex:"a",timestamp:"2026-12-01T00:30:00Z",cost:{usd:30}}],reset-86400000,reset);
     const weeklyPaths=()=>get("weekly-charts").children[0].children[1].children[0].children.filter(n=>n.attrs.d).map(n=>n.attrs.d);
     expect(weeklyPaths()).toEqual(["M90 205H976"]);
+    const [weeklySvg,hourly]=get("weekly-charts").children[0].children[1].children;
+    const dollarTicks=(svg:Element)=>svg.children.filter(n=>n.attrs.x==="80").map(n=>Number(n.textContent.slice(1)));
+    expect(dollarTicks(weeklySvg).at(-1)).toBe(150);
+    expect(dollarTicks(hourly)).toEqual(dollarTicks(weeklySvg).map(n=>n/10));
     expect(get("weekly-charts").children[0].children[0].children[2].children[0].textContent).toContain("$30.00 used");
     expect(get("weekly-charts").children[0].children[0].children[2].children[1].textContent).toContain("2026-12-07 23:59 UTC");
     const arrows=()=>get("weekly-charts").children[0].children[1].children[0].children.flatMap(n=>n.children.map(c=>c.textContent)).filter(t=>t==="←"||t==="→");

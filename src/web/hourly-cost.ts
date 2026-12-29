@@ -46,10 +46,11 @@ export function hourlyCosts(requests:RequestCost[]){
   };
 }
 
-export function hourlyChart(axis:ReportAxis,buckets:Bucket[],scale:{max:number;ticks:number[];opacity?:Map<number,number>}){
+export function hourlyChart(axis:ReportAxis,buckets:Bucket[],weekly:{max:number;ticks:number[];opacity?:Map<number,number>}){
   const svg=svgNode("svg",{class:"hourly-cost",viewBox:"0 0 1000 180",role:"img","aria-label":"Hourly cost in USD by output, uncached input and cache reads and writes"});
   const {left,right,x,start,end}=axis;
-  const y=(value:number)=>168-122*value/scale.max;
+  const max=weekly.max/10;
+  const y=(value:number)=>168-122*value/max;
   const dollars=new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:0,maximumSignificantDigits:5});
   const money=(n:number)=>dollars.format(n);
   svg.append(svgNode("text",{x:left,y:19,fill:"var(--foreground)","font-weight":600},"Hourly cost · USD"));
@@ -60,8 +61,9 @@ export function hourlyChart(axis:ReportAxis,buckets:Bucket[],scale:{max:number;t
   });
   const missing=buckets.reduce((n,b)=>n+b.missing,0);
   if(missing)svg.append(svgNode("text",{x:left+150,y:19,fill:"var(--muted)"},"Excluded requests without a cost breakdown · "+missing));
-  for(const tick of scale.ticks){
-    const opacity=scale.opacity?.get(tick)??1;
+  for(const weeklyTick of weekly.ticks){
+    const tick=weeklyTick/10;
+    const opacity=weekly.opacity?.get(weeklyTick)??1;
     svg.append(svgNode("text",{x:left-10,y:y(tick)+4,"text-anchor":"end",fill:"var(--muted)",opacity},money(tick)),
       svgNode("line",{x1:left,x2:right,y1:y(tick),y2:y(tick),stroke:"var(--border)","stroke-dasharray":tick?"4 5":"none",opacity}));
   }
@@ -78,6 +80,10 @@ export function hourlyChart(axis:ReportAxis,buckets:Bucket[],scale:{max:number;t
       sum+=b[key];
       const top=Math.max(46,y(sum));
       if(bottom>top)g.append(svgNode("rect",{x:a+gap/2,width:width-gap,y:top,height:bottom-top,fill}));
+    }
+    if(b.total>max){
+      const center=a+width/2;
+      g.append(svgNode("polygon",{points:zoomMarker,fill:"var(--foreground)"}));
     }
     svg.append(g);
   }

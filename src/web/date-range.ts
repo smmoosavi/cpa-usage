@@ -135,8 +135,7 @@ export function bindRange(prefix:string,changed:()=>void){
   }
   from.onchange=through.onchange=manual;
   read();
-  function pan(delta:number){
-    const {from,to}=current();
+  function pan(delta:number,{from,to}:Range=current()){
     if(!Number.isFinite(to-from)||to<=from)return;
     active=null;
     selection={from:from+delta,to:to+delta};
