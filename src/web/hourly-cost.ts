@@ -83,7 +83,7 @@ export function hourlyChart(axis:ReportAxis,buckets:Bucket[],weekly:{max:number;
     }
     if(b.total>max){
       const center=a+width/2;
-      g.append(svgNode("polygon",{points:zoomMarker,fill:"var(--foreground)"}));
+      g.append(svgNode("polygon",{points:[center-3,44,center,39,center+3,44].join(" "),fill:"var(--foreground)"}));
     }
     svg.append(g);
   }

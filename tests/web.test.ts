@@ -177,6 +177,12 @@ test("quota and value charts keep the same account and window order, including m
     expect(weeklyPaths().sort()).toEqual(["M533 250H976","M90 250H533"]);
     renderWeekly(points,[],reset,Infinity);
     expect(get("weekly-charts").children[0].textContent).toContain("No weekly quota windows");
+    const pan=renderWeekly(points,[{authIndex:"a",timestamp:"2026-12-01T00:30:00Z",cost:{usd:30,parts:{output:20,input:6,cache:4}}}],reset,reset+86400000);
+    expect(get("weekly-charts").children[0].textContent).toContain("No weekly quota windows");
+    pan(reset-7*86400000,reset,true);
+    const restored=get("weekly-charts").children[0].children[1].children[1];
+    const marker=restored.children.flatMap(g=>g.children).find(n=>n.attrs.points);
+    expect(marker?.attrs.points.split(" ").map(Number)).toEqual([expect.any(Number),44,expect.any(Number),39,expect.any(Number),44]);
 
     const axes=["quota-charts","value-charts"].flatMap(id=>get(id).children.map(panel=>
       panel.children[1].children[0].children.filter(node=>node.attrs.y==="279")
