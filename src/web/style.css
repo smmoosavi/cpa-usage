@@ -221,3 +221,8 @@ a { color: var(--primary); text-decoration: none; }
 #weekly-charts[data-pannable=true] :is(.quota-chart, .notice) { cursor: grab; touch-action: pan-y pinch-zoom; user-select: none; }
 #weekly-charts[data-pannable=true] .notice { min-height: 300px; }
 #weekly-charts[data-dragging=true], #weekly-charts[data-dragging=true] * { cursor: grabbing; }
+/* Keep the plot in place when a drag introduces a time-of-day readout. */
+#w-ranges .range-detail[hidden] { display: block !important; visibility: hidden; min-height: 1.3em; }
+#w-ranges .range-detail { line-height: 1.3; }
+#weekly-charts[data-pannable=true] svg { overflow: hidden; }
+#weekly-charts[data-pannable=true] .section-head { min-height: 60px; }

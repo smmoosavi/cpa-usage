@@ -50,3 +50,15 @@ test("weekly panning keeps the span, batches wheel events and reverses fractiona
     globalThis.requestAnimationFrame=original;
   }
 });
+
+test("weekly scale stays fixed during a pan and settles to the new dollar range",async()=>{
+  const {interpolateScale}=await import("../src/web/weekly");
+  const small={max:60,ticks:[0,20,40,60]},large={max:125,ticks:[0,25,50,75,100,125]};
+  for(const [initial,target] of [[small,large],[large,small]]){
+    expect(interpolateScale(initial,target,0)).toEqual(initial);
+    const middle=interpolateScale(initial,target,.5);
+    expect(middle.max).toBe(92.5);
+    expect(middle.ticks.every(t=>t<=middle.max)).toBe(true);
+    expect(interpolateScale(initial,target,1)).toEqual(target);
+  }
+});

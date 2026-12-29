@@ -1,7 +1,7 @@
 import {isWeek} from "./weekly-pan";
 import type {QuotaPoint} from "../models/quota";
 import {estimateWindows,type RequestCost,type WindowValue} from "./value";
-import {zone} from "./calendar";
+import {absolute,calendarISO,wall,zone} from "./calendar";
 import {reportAxis,drawTimeAxis,numberAxis} from "./chart-axes";
 import {$,make,options,instant,svgNode,updateChart} from "./shared";
 
@@ -28,6 +28,9 @@ export function weekUsage(week:WindowValue,rows:WindowValue[],requests:RequestCo
   return {line,boxes,total,missing};
 }
 
+type Scale=ReturnType<typeof numberAxis> & {opacity?:Map<number,number>};
+const activeCharts=new WeakMap<HTMLElement,()=>void>();
+
 export function renderWeekly(points:QuotaPoint[],requests:RequestCost[],from:number,to:number){
   const main=points.filter(p=>p.scope==="main"&&(p.kind==="weekly"||p.kind==="5-hour"));
   const accounts=new Map(main.filter(p=>p.kind==="weekly").map(p=>[p.authIndex,p.accountName]));
@@ -36,7 +39,17 @@ export function renderWeekly(points:QuotaPoint[],requests:RequestCost[],from:num
   const rows=estimateWindows(main.filter(p=>!account||p.authIndex===account),requests);
   // Reuse estimated windows and request steps across animation frames.
   const cache=new Map<WindowValue,Series>();
+  const root=$("weekly-charts");
+  activeCharts.get(root)?.();
+  let idle:number|undefined,animation:number|undefined;
+  function cancel(){
+    if(idle!==undefined)window.clearTimeout(idle);
+    if(animation!==undefined)cancelAnimationFrame(animation);
+  }
+  activeCharts.set(root,cancel);
+  const scales=new Map<string,Scale>();
   function draw(from:number,to:number,panning=false){
+    cancel();
     const selected=rows.filter(r=>r.kind==="weekly"&&endOf(r)>Math.max(from,r.start)&&r.start<to);
     const groups=new Map<string,Series[]>();
     for(const week of selected){
@@ -45,7 +58,6 @@ export function renderWeekly(points:QuotaPoint[],requests:RequestCost[],from:num
       groups.get(week.account)!.push(cache.get(week)!);
     }
     const charts=[...groups.values()].sort((a,b)=>a[0].week.name.localeCompare(b[0].week.name));
-    const root=$("weekly-charts");
     root.dataset.pannable=String(isWeek(to-from));
     const range=from+"/"+to;
     const previous=new Map<string,number>();
@@ -53,21 +65,53 @@ export function renderWeekly(points:QuotaPoint[],requests:RequestCost[],from:num
       const plot=panel.children[1];
       if(plot&&(panning||plot.dataset.range===range) && plot.scrollWidth>plot.clientWidth)previous.set(plot.dataset.account,plot.scrollLeft);
     }
-    const plots:HTMLElement[]=[];
-    updateChart("weekly-charts",panning?range:JSON.stringify([from,to,charts]),()=>{
-      if(!charts.length)return [make("p","No weekly quota windows overlap the selected dates.","notice")];
-      const axis=reportAxis(selected,[],from,to);
-      return charts.map(series=>{
-        const panel=weeklyChart(series,axis);
-        plots.push(panel.children[1]);
-        return panel;
-      });
+    const views=charts.map(series=>{
+      const account=series[0].week.account;
+      const boxes=series.flatMap(s=>s.boxes).filter(b=>b.stop>from&&b.start<to);
+      const maximum=Math.max(...series.map(s=>Math.max(s.week.usd??0,s.total)),...boxes.map(b=>b.base+Math.max(b.used,b.capacity??0)));
+      const target=numberAxis(maximum);
+      const initial=panning?scales.get(account)??target:target;
+      return {series,account,boxes,target,initial};
     });
-    for(const plot of plots){
-      plot.dataset.range=range;
-      const endpoint=Number(plot.dataset.endpoint??1)*plot.scrollWidth;
-      plot.scrollLeft=previous.get(plot.dataset.account!)??Math.max(0,endpoint-plot.clientWidth+40);
+    const resize=views.some(v=>v.initial.opacity||v.initial.max!==v.target.max||v.initial.ticks.length!==v.target.ticks.length);
+    function paint(progress:number){
+      const plots:HTMLElement[]=[];
+      updateChart("weekly-charts",panning?range+"/"+progress:JSON.stringify([from,to,charts]),()=>{
+        if(!charts.length)return [make("p","No weekly quota windows overlap the selected dates.","notice")];
+        const axis=reportAxis(selected,[],from,to);
+        return views.map(({series,account,boxes,initial,target})=>{
+          const scale=interpolateScale(initial,target,progress);
+          scales.set(account,scale);
+          const panel=weeklyChart(series,axis,boxes,scale);
+          plots.push(panel.children[1]);
+          return panel;
+        });
+      });
+      for(const plot of plots){
+        plot.dataset.range=range;
+        const endpoint=Number(plot.dataset.endpoint??1)*plot.scrollWidth;
+        plot.scrollLeft=previous.get(plot.dataset.account!)??Math.max(0,endpoint-plot.clientWidth+40);
+      }
     }
+    // A refresh may reuse an unchanged chart without calling the builder.
+    for(const view of views)scales.set(view.account,view.initial);
+    paint(0);
+    if(!resize)return;
+    function settle(){
+      if(root.dataset.dragging){
+        idle=window.setTimeout(settle,80);
+        return;
+      }
+      if(matchMedia("(prefers-reduced-motion: reduce)").matches){paint(1);return;}
+      const start=performance.now();
+      function tick(now:number){
+        const t=Math.min(1,Math.max(0,(now-start)/250));
+        paint(1-(1-t)**3);
+        if(t<1)animation=requestAnimationFrame(tick);
+      }
+      animation=requestAnimationFrame(tick);
+    }
+    idle=window.setTimeout(settle,140);
   }
   draw(from,to);
   return draw;
@@ -75,7 +119,22 @@ export function renderWeekly(points:QuotaPoint[],requests:RequestCost[],from:num
 
 type Series={week:WindowValue}&ReturnType<typeof weekUsage>;
 
-function weeklyChart(series:Series[],axis:ReturnType<typeof reportAxis>){
+export function interpolateScale(initial:Scale,target:Scale,progress:number):Scale{
+  if(progress===0)return initial;
+  if(progress===1)return target;
+  const max=initial.max+(target.max-initial.max)*progress;
+  // Crossfade tick sets while keeping every label at its true dollar position.
+  const ticks=[...new Set([...initial.ticks,...target.ticks])].filter(n=>n<=max).sort((a,b)=>a-b);
+  const opacity=new Map<number,number>();
+  for(const n of ticks){
+    const from=initial.opacity?.get(n)??Number(initial.ticks.includes(n));
+    const to=Number(target.ticks.includes(n));
+    opacity.set(n,(from+(to-from)*progress)*Math.min(1,Math.max(0,(max-n)/max*20+progress)));
+  }
+  return {max,ticks,opacity};
+}
+
+function weeklyChart(series:Series[],axis:ReturnType<typeof reportAxis>,boxes:Series["boxes"],scale:Scale){
   const {name,account}=series[0].week;
   const panel=make("section",undefined,"panel quota-panel"),head=make("div",undefined,"section-head");
   head.append(make("h2",name,"window-title"),
@@ -84,16 +143,23 @@ function weeklyChart(series:Series[],axis:ReturnType<typeof reportAxis>){
   wrap.dataset.account=account;
   const svg=svgNode("svg",{viewBox:"0 0 1000 300",role:"img","aria-label":name+" weekly usage and five-hour allowances in USD"});
   const {left,right,x,start,end}=axis;
-  drawTimeAxis(svg,axis);
-  const boxes=series.flatMap(s=>s.boxes).filter(b=>b.stop>start&&b.start<end);
-  const maximum=Math.max(...series.map(s=>Math.max(s.week.usd??0,s.total)),...boxes.map(b=>b.base+Math.max(b.used,b.capacity??0)));
-  const {max,ticks}=numberAxis(maximum);
+  if(isWeek(end-start)){
+    // Anchor labels to local midnight, including across daylight saving changes.
+    const day=86400000;
+    for(let d=Math.floor(wall(start)/day)*day;d<=wall(end)+day;d+=day){
+      const time=absolute(d),pos=x(time);
+      const opacity=Math.min(1,1+(pos-left)/20,1+(right-pos)/20);
+      if(opacity>0)svg.append(svgNode("text",{x:pos,y:279,"text-anchor":"middle",fill:"var(--muted)",opacity},calendarISO(time).slice(5,10)));
+    }
+  }else drawTimeAxis(svg,axis);
+  const {max,ticks}=scale;
   const axisMoney=new Intl.NumberFormat(undefined,{style:"currency",currency:"USD",minimumFractionDigits:0,maximumSignificantDigits:14});
   const y=(n:number)=>250-225*n/max;
   const green="var(--chart-1)",ink="var(--chart-2)";
   for(const n of ticks){
-    svg.append(svgNode("text",{x:left-10,y:y(n)+4,"text-anchor":"end",fill:"var(--muted)","font-size":11},axisMoney.format(n)),
-      svgNode("line",{x1:left,x2:right,y1:y(n),y2:y(n),stroke:"var(--border)","stroke-dasharray":"4 5"}));
+    const opacity=scale.opacity?.get(n)??1;
+    svg.append(svgNode("text",{opacity,x:left-10,y:y(n)+4,"text-anchor":"end",fill:"var(--muted)","font-size":11},axisMoney.format(n)),
+      svgNode("line",{opacity,x1:left,x2:right,y1:y(n),y2:y(n),stroke:"var(--border)","stroke-dasharray":"4 5"}));
   }
   const resets=new Map<number,number>();
   for(const {week,total} of series){
