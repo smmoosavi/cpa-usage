@@ -69,11 +69,27 @@ function weeklyChart(series:Series[],axis:ReturnType<typeof reportAxis>){
       svgNode("line",{x1:left,x2:right,y1:y(n),y2:y(n),stroke:"var(--border)","stroke-dasharray":"4 5"}));
   }
   for(const {week,total} of series){
-    const a=x(Math.max(start,week.start)),b=x(Math.min(end,endOf(week)));
+    const first=Math.max(start,week.start),last=Math.min(end,endOf(week));
+    const a=x(first),b=x(last);
+    const allowance=week.usd;
+    if(allowance!==null){
+      // Early resets shorten the line without changing the scheduled weekly pace.
+      const pace=(time:number)=>y(allowance*(time-week.start)/(week.end-week.start));
+      svg.append(svgNode("line",{x1:a,x2:b,y1:pace(first),y2:pace(last),stroke:"var(--destructive)",
+        "stroke-opacity":.60,"stroke-width":1,"pointer-events":"none"}));
+    }
     const label=instant(week.start)+" – "+instant(endOf(week))+" · "+money(total)+" used this week · "+
       (week.usd===null?"Weekly estimate unavailable":money(week.usd)+" estimated weekly allowance");
-    const frame=svgNode("rect",{x:a,y:y(week.usd??max),width:b-a,height:250-y(week.usd??max),
-      stroke:week.usd===null?"var(--muted)":ink,"stroke-dasharray":week.usd===null?"4 5":"none",fill:"transparent",tabindex:0,"aria-label":label});
+    const top=y(allowance??max),stroke=allowance===null?"var(--muted)":ink;
+    const frame=svgNode("g",{tabindex:0,"aria-label":label});
+    frame.append(svgNode("rect",{x:a,y:top,width:b-a,height:250-top,fill:"transparent"}));
+    const edge=(x1:number,y1:number,x2:number,y2:number)=>svgNode("line",{
+      x1,y1,x2,y2,stroke,"stroke-dasharray":allowance===null?"4 5":"none"});
+    frame.append(edge(a,top,b,top),edge(a,250,b,250));
+    for(const [pos,open,arrow] of [[a,week.start<start,"←"],[b,endOf(week)>end,"→"]] as const){
+      if(open)frame.append(svgNode("text",{x:pos,y:top-6,"text-anchor":"middle",fill:stroke,"font-size":18},arrow));
+      else frame.append(edge(pos,top,pos,250));
+    }
     frame.dataset.focusKey=JSON.stringify([account,"week",week.start]);
     frame.append(svgNode("title",{},label));
     svg.append(frame);
@@ -99,7 +115,7 @@ function weeklyChart(series:Series[],axis:ReturnType<typeof reportAxis>){
     svg.append(svgNode("path",{d,stroke:green,"stroke-width":2,fill:"none","pointer-events":"none"}));
   }
   wrap.append(svg);
-  const notes=["Hover over a week or five-hour window for its full usage and allowance."];
+  const notes=["Arrows mark weeks that extend beyond the selected dates. Hover for usage and allowance details."];
   if(series.some(s=>s.week.usd===null))notes.push("Dashed weeks have no allowance estimate.");
   if(!boxes.length)notes.push("No five-hour windows observed.");
   else if(boxes.some(b=>b.capacity===null))notes.push("Five-hour windows without estimates have no outline.");

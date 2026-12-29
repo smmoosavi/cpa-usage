@@ -156,6 +156,15 @@ test("quota and value charts keep the same account and window order, including m
     renderWeekly(points,[{authIndex:"a",timestamp:"2026-12-01T00:30:00Z",cost:{usd:30}}],reset-86400000,reset);
     const weeklyPaths=()=>get("weekly-charts").children[0].children[1].children[0].children.filter(n=>n.attrs.d).map(n=>n.attrs.d);
     expect(weeklyPaths()).toEqual(["M90 205H976"]);
+    const arrows=()=>get("weekly-charts").children[0].children[1].children[0].children.flatMap(n=>n.children.map(c=>c.textContent)).filter(t=>t==="←"||t==="→");
+    expect(arrows()).toEqual(["←"]);
+    const paceLine=()=>get("weekly-charts").children[0].children[1].children[0].children.find(n=>n.attrs.stroke==="var(--destructive)")!.attrs;
+    expect(Number(paceLine().y1)).toBeCloseTo(250-225*6/7);
+    expect(Number(paceLine().y2)).toBe(25);
+    const early=points.filter(p=>p.kind==="weekly").map(p=>({...p,startAt:"2026-12-04T12:00:00Z",endAt:"2026-12-11T12:00:00Z",observedAt:"2026-12-04T12:01:00Z"}));
+    renderWeekly([...points,...early],[{authIndex:"a",timestamp:"2026-12-01T00:30:00Z",cost:{usd:30}}],reset-7*86400000,reset);
+    expect(paceLine()).toMatchObject({x1:"90",x2:"533",y1:"250",y2:"137.5"});
+    expect(arrows()).toEqual(["→"]);
     const nextWeek=points.filter(p=>p.kind==="weekly").map(p=>({...p,startAt:new Date(reset).toISOString(),endAt:"2026-12-15T00:00:00Z",observedAt:p.observedAt.replace("12-01","12-08")}));
     renderWeekly([...points,...nextWeek,...nextWeek.map(p=>({...p,authIndex:"z",accountName:"Zulu"}))],[],reset-86400000,reset+86400000);
     expect(titles("weekly-charts")).toEqual(["Alpha","Zulu"]);
