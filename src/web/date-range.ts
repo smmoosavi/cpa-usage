@@ -57,13 +57,13 @@ export function bindRange(prefix:string,changed:()=>void){
       }
     }
   }catch{} // Storage may be unavailable in private browsing.
-  function commit(){
+  function commit(notify=true){
     const range=current();
     if(active||range.from<range.to){
       const saved=selection?{...selection,exact:true}:{from:Date.parse(from.value),to:Date.parse(through.value)+day};
       try{localStorage.setItem(key,JSON.stringify(active??saved));}catch{}
     }
-    changed();
+    if(notify)changed();
   }
   function choose(name:Preset){
     active=name;
@@ -135,5 +135,13 @@ export function bindRange(prefix:string,changed:()=>void){
   }
   from.onchange=through.onchange=manual;
   read();
-  return {read,reset:()=>choose(defaultPreset)};
+  function pan(delta:number){
+    const {from,to}=current();
+    if(!Number.isFinite(to-from)||to<=from)return;
+    active=null;
+    selection={from:from+delta,to:to+delta};
+    commit(false);
+    return read();
+  }
+  return {read,pan,reset:()=>choose(defaultPreset)};
 }

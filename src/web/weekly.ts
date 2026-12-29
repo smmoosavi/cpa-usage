@@ -1,3 +1,4 @@
+import {isWeek} from "./weekly-pan";
 import type {QuotaPoint} from "../models/quota";
 import {estimateWindows,type RequestCost,type WindowValue} from "./value";
 import {zone} from "./calendar";
@@ -33,35 +34,43 @@ export function renderWeekly(points:QuotaPoint[],requests:RequestCost[],from:num
   options("w-account",[...accounts].map(([value,label])=>({value,label})),"All accounts");
   const account=$("w-account").value;
   const rows=estimateWindows(main.filter(p=>!account||p.authIndex===account),requests);
-  const selected=rows.filter(r=>r.kind==="weekly"&&endOf(r)>Math.max(from,r.start)&&r.start<to);
-  const groups=new Map<string,Series[]>();
-  for(const week of selected){
-    if(!groups.has(week.account))groups.set(week.account,[]);
-    groups.get(week.account)!.push({week,...weekUsage(week,rows,requests)});
-  }
-  const charts=[...groups.values()].sort((a,b)=>a[0].week.name.localeCompare(b[0].week.name));
-  const root=$("weekly-charts");
-  const range=from+"/"+to;
-  const previous=new Map<string,number>();
-  for(const panel of root.children){
-    const plot=panel.children[1];
-    if(plot?.dataset.range===range && plot.scrollWidth>plot.clientWidth)previous.set(plot.dataset.account,plot.scrollLeft);
-  }
-  const plots:HTMLElement[]=[];
-  updateChart("weekly-charts",JSON.stringify([from,to,charts]),()=>{
-    if(!charts.length)return [make("p","No weekly quota windows overlap the selected dates.","notice")];
-    const axis=reportAxis(selected,[],from,to);
-    return charts.map(series=>{
-      const panel=weeklyChart(series,axis);
-      plots.push(panel.children[1]);
-      return panel;
+  // Reuse estimated windows and request steps across animation frames.
+  const cache=new Map<WindowValue,Series>();
+  function draw(from:number,to:number,panning=false){
+    const selected=rows.filter(r=>r.kind==="weekly"&&endOf(r)>Math.max(from,r.start)&&r.start<to);
+    const groups=new Map<string,Series[]>();
+    for(const week of selected){
+      if(!groups.has(week.account))groups.set(week.account,[]);
+      if(!cache.has(week))cache.set(week,{week,...weekUsage(week,rows,requests)});
+      groups.get(week.account)!.push(cache.get(week)!);
+    }
+    const charts=[...groups.values()].sort((a,b)=>a[0].week.name.localeCompare(b[0].week.name));
+    const root=$("weekly-charts");
+    root.dataset.pannable=String(isWeek(to-from));
+    const range=from+"/"+to;
+    const previous=new Map<string,number>();
+    for(const panel of root.children){
+      const plot=panel.children[1];
+      if(plot&&(panning||plot.dataset.range===range) && plot.scrollWidth>plot.clientWidth)previous.set(plot.dataset.account,plot.scrollLeft);
+    }
+    const plots:HTMLElement[]=[];
+    updateChart("weekly-charts",panning?range:JSON.stringify([from,to,charts]),()=>{
+      if(!charts.length)return [make("p","No weekly quota windows overlap the selected dates.","notice")];
+      const axis=reportAxis(selected,[],from,to);
+      return charts.map(series=>{
+        const panel=weeklyChart(series,axis);
+        plots.push(panel.children[1]);
+        return panel;
+      });
     });
-  });
-  for(const plot of plots){
-    plot.dataset.range=range;
-    const endpoint=Number(plot.dataset.endpoint??1)*plot.scrollWidth;
-    plot.scrollLeft=previous.get(plot.dataset.account!)??Math.max(0,endpoint-plot.clientWidth+40);
+    for(const plot of plots){
+      plot.dataset.range=range;
+      const endpoint=Number(plot.dataset.endpoint??1)*plot.scrollWidth;
+      plot.scrollLeft=previous.get(plot.dataset.account!)??Math.max(0,endpoint-plot.clientWidth+40);
+    }
   }
+  draw(from,to);
+  return draw;
 }
 
 type Series={week:WindowValue}&ReturnType<typeof weekUsage>;

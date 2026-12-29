@@ -218,3 +218,6 @@ a { color: var(--primary); text-decoration: none; }
 #weekly-charts svg > text { font-size: 13px; }
 .weekly-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; color: var(--primary); font-size: 16px; font-variant-numeric: tabular-nums; }
 #weekly-charts .quota-chart { height: auto; }
+#weekly-charts[data-pannable=true] :is(.quota-chart, .notice) { cursor: grab; touch-action: pan-y pinch-zoom; user-select: none; }
+#weekly-charts[data-pannable=true] .notice { min-height: 300px; }
+#weekly-charts[data-dragging=true], #weekly-charts[data-dragging=true] * { cursor: grabbing; }

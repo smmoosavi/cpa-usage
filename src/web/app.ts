@@ -1,3 +1,4 @@
+import {bindWeeklyPan} from "./weekly-pan";
 import {renderWeekly} from "./weekly";
 import {reportReader} from "./reports";
 import {quotaChoices} from "../models/quota-choices";
@@ -67,7 +68,8 @@ async function refresh(){
       if(from>=to)throw new Error("From must be earlier than through");
       const [history,requests,status]=await Promise.all([quotaHistory(signal),valueCosts(signal),json("/api/status",signal)]);
       if(current!==revision)return;
-      renderWeekly(history,requests,from,to);renderStatus(status);
+      const range=weeklyRange.read();
+      drawWeekly=renderWeekly(history,requests,range.from,range.to);renderStatus(status);
     }else if(view()==="value"){
       const {from,to}=valueRange.read();
       if(from>=to)throw new Error("From must be earlier than through");
@@ -96,6 +98,8 @@ bindSessions(refresh);
 const usageRange=bindRange("",()=>{offset=0;void refresh();});
 const quotaRange=bindRange("q-",refresh);
 const weeklyRange=bindRange("w-",refresh);
+let drawWeekly:ReturnType<typeof renderWeekly>|undefined;
+bindWeeklyPan($("weekly-charts"),weeklyRange,(from,to)=>drawWeekly?.(from,to,true));
 const valueRange=bindRange("v-",refresh);
 bindCalendar(()=>{offset=0;void refresh();});
 for(const id of ["model","provider","status"])$(id).onchange=()=>{offset=0;void refresh();};
