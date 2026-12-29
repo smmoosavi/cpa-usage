@@ -62,3 +62,13 @@ test("weekly scale stays fixed during a pan and settles to the new dollar range"
     expect(interpolateScale(initial,target,1)).toEqual(target);
   }
 });
+
+test("hourly USD stacks isolate accounts, clip partial hours and count missing prices",async()=>{
+  const {hourlyCosts}=await import("../src/web/hourly-cost");
+  const row=(time:number,authIndex="a")=>({timestamp:new Date(time).toISOString(),authIndex,cost:{usd:6,parts:{input:1,output:2,cache:3}}});
+  const read=hourlyCosts([row(0),row(100),row(200),row(300,"b"),row(3600000),row(3600100),{...row(400),cost:{usd:null}}]);
+  expect(read("a",100,3600100)).toEqual([
+    {start:0,input:2,output:4,cache:6,total:12,missing:1},
+    {start:3600000,input:1,output:2,cache:3,total:6,missing:0}
+  ]);
+});

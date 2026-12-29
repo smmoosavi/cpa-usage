@@ -20,6 +20,10 @@ async function temporary(run:(directory:string)=>Promise<void>){const directory=
 
 test("pricing separates cache and output, applies served tiers and long context, and never double bills reasoning",()=>{
   const pricing=new Pricing("unused");pricing.snapshots=[snapshot()];
+  const parts=pricing.estimate(usage(),true).parts!;
+  expect(parts.input).toBeCloseTo(.0003,10);
+  expect(parts.output).toBeCloseTo(.001,10);
+  expect(parts.cache).toBeCloseTo(.000205,10);
   expect(pricing.estimate(usage()).usd).toBeCloseTo(0.001505,10);
   expect(pricing.estimate(usage({tokens:{input_tokens:1000,output_tokens:100,cached_tokens:800,cache_creation_tokens:50,cache_creation_12h_tokens:50}})).usd).toBeCloseTo(0.00163,10);
   expect(pricing.estimate(usage({service_tier:"priority",response_service_tier:"default"})).usd).toBeCloseTo(0.001505,10);

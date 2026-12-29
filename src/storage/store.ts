@@ -196,7 +196,7 @@ export class Store {
     const rows = this.db.query(`SELECT id,data FROM usage ${sql} ORDER BY timestamp DESC,id DESC LIMIT ? OFFSET ?`).all(...params, limit, offset) as { id: number; data: string }[];
     return { total: count.count, rows: rows.map(row => {const data=JSON.parse(row.data);return { id: row.id, ...data, cost:this.estimate(data) };}) };
   }
-  private estimate(usage:Usage){return this.pricing?.estimate(usage)??{usd:null,snapshot:null,basis:null,reason:"Cost unavailable"};}
+  private estimate(usage:Usage,includeParts=false){return this.pricing?.estimate(usage,includeParts)??{usd:null,snapshot:null,basis:null,reason:"Cost unavailable"};}
   private sessionBounds(timeZone:string){
     if(this.sessionLayout?.timeZone===timeZone)return this.sessionLayout.bounds;
     // Assign once across history so day navigation and reload order cannot change rows.
@@ -254,8 +254,8 @@ export class Store {
   valueCosts(){
     const rows=this.db.query("SELECT id,data FROM usage WHERE timestamp IS NOT NULL AND json_extract(data,'$.authIndex') IS NOT NULL").all() as {id:number;data:string}[];
     return rows.map(({id,data})=>{
-      const usage=JSON.parse(data),{usd,basis}=this.estimate(usage);
-      return {id,authIndex:usage.authIndex,timestamp:usage.timestamp,cost:{usd,basis}};
+      const usage=JSON.parse(data),{usd,basis,parts}=this.estimate(usage,true);
+      return {id,authIndex:usage.authIndex,timestamp:usage.timestamp,cost:{usd,basis,parts}};
     });
   }
   quotaHistory(filter: QuotaFilter = {}) {

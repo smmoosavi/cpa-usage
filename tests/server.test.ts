@@ -261,7 +261,7 @@ test("value feed sends only matching fields and updates when prices arrive",asyn
     expect(get(snapshot.cursor).status).toBe(204);
     store.pricing.snapshots.push({version:1,observedAt:timestamp,sourceUrl:"",commit:"test",hash:"test",models:{m:{provider:"openai",rates:{input_cost_per_token:1,output_cost_per_token:1}}}});
     const delta=await get(snapshot.cursor).json();
-    expect(delta.reset).toBe(false);expect(delta.rows[0].cost).toEqual({usd:5,basis:"observed"});
+    expect(delta.reset).toBe(false);expect(delta.rows[0].cost).toEqual({usd:5,basis:"observed",parts:{input:5,output:0,cache:0}});
     store.db.run("DELETE FROM usage");
     expect((await get(delta.cursor).json()).deleted).toEqual([1]);
   }finally{store.close();}

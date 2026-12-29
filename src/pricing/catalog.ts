@@ -8,7 +8,8 @@ const rawUrl=(sha:string)=>`https://raw.githubusercontent.com/BerriAI/litellm/${
 const day=86400000;
 type Entry={provider:string;rates:Record<string,number>};
 export type Snapshot={version:1;observedAt:string;sourceUrl:string;commit:string;hash:string;models:Record<string,Entry>};
-export type Cost={usd:number|null;snapshot:string|null;basis:"observed"|"earliest"|null;reason:string|null};
+export type CostParts={input:number;output:number;cache:number};
+export type Cost={parts?:CostParts;usd:number|null;snapshot:string|null;basis:"observed"|"earliest"|null;reason:string|null};
 const object=(value:unknown):value is Record<string,any>=>!!value&&typeof value==="object"&&!Array.isArray(value);
 const validRate=(value:unknown):value is number=>typeof value==="number"&&Number.isFinite(value)&&value>=0;
 const hash=(value:string)=>new Bun.CryptoHasher("sha256").update(value).digest("hex");
@@ -72,7 +73,7 @@ export class Pricing {
     this.snapshots.push(snapshot);this.lastCheckedAt=observedAt;this.nextAttempt=Date.now()+day;
   }
   async close(){this.controller.abort();await this.task;}
-  estimate(usage:Usage):Cost{
+  estimate(usage:Usage,includeParts=false):Cost{
     const unavailable=(reason:string,snapshot:Snapshot|undefined=undefined,basis:Cost["basis"]=null):Cost=>({usd:null,snapshot:snapshot?.hash??null,basis,reason});
     if(!this.snapshots.length)return unavailable("Cost unavailable");
     const time=usage.timestamp?Date.parse(usage.timestamp):NaN;
@@ -101,7 +102,15 @@ export class Pricing {
     const write12h=Math.min(usage.cacheWrite12h??0,usage.cacheWrite),write1h=Math.min(usage.cacheWrite1h??0,usage.cacheWrite-write12h);
     const parts:[number,string][]=[[usage.uncached,"input_cost_per_token"],[usage.cached,"cache_read_input_token_cost"],[usage.cacheWrite-write1h-write12h,"cache_creation_input_token_cost"],[write1h,"cache_creation_input_token_cost_above_1hr"],[write12h,"cache_creation_input_token_cost_above_12hr"],[usage.output,"output_cost_per_token"]];
     let usd=0;
-    for(const [tokens,key] of parts){if(!tokens)continue;const price=rate(key);if(price===undefined)return unavailable("Missing token rate",snapshot,basis);usd+=tokens*price;}
-    return Number.isFinite(usd)?{usd,snapshot:snapshot.hash,basis,reason:null}:unavailable("Invalid cost",snapshot,basis);
+    const breakdown=includeParts?{input:0,output:0,cache:0}:undefined;
+    for(const [tokens,key] of parts){
+      if(!tokens)continue;
+      const price=rate(key);
+      if(price===undefined)return unavailable("Missing token rate",snapshot,basis);
+      const charge=tokens*price;
+      usd+=charge;
+      if(breakdown)breakdown[key.startsWith("cache_")?"cache":key==="output_cost_per_token"?"output":"input"]+=charge;
+    }
+    return Number.isFinite(usd)?{usd,parts:breakdown,snapshot:snapshot.hash,basis,reason:null}:unavailable("Invalid cost",snapshot,basis);
   }
 }

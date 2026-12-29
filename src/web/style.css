@@ -226,3 +226,7 @@ a { color: var(--primary); text-decoration: none; }
 #w-ranges .range-detail { line-height: 1.3; }
 #weekly-charts[data-pannable=true] svg { overflow: hidden; }
 #weekly-charts[data-pannable=true] .section-head { min-height: 60px; }
+.hourly-cost { --hourly-input: #53bda4; --hourly-cache: #9de0ce; }
+:root[data-theme="dark"] .hourly-cost { --hourly-input: #339d82; --hourly-cache: #236852; }
+#weekly-charts svg.hourly-cost { height: 180px; }
+#weekly-charts .hourly-cost g:hover { filter: brightness(1.15); }
