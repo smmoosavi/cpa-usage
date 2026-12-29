@@ -156,6 +156,8 @@ test("quota and value charts keep the same account and window order, including m
     renderWeekly(points,[{authIndex:"a",timestamp:"2026-12-01T00:30:00Z",cost:{usd:30}}],reset-86400000,reset);
     const weeklyPaths=()=>get("weekly-charts").children[0].children[1].children[0].children.filter(n=>n.attrs.d).map(n=>n.attrs.d);
     expect(weeklyPaths()).toEqual(["M90 205H976"]);
+    expect(get("weekly-charts").children[0].children[0].children[2].children[0].textContent).toContain("$30.00 used");
+    expect(get("weekly-charts").children[0].children[0].children[2].children[1].textContent).toContain("2026-12-07 23:59 UTC");
     const arrows=()=>get("weekly-charts").children[0].children[1].children[0].children.flatMap(n=>n.children.map(c=>c.textContent)).filter(t=>t==="←"||t==="→");
     expect(arrows()).toEqual(["←"]);
     const paceLine=()=>get("weekly-charts").children[0].children[1].children[0].children.find(n=>n.attrs.stroke==="var(--destructive)")!.attrs;

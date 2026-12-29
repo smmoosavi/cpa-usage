@@ -204,3 +204,17 @@ a { color: var(--primary); text-decoration: none; }
 #auth-history {margin: 12px 0; font-size: 13px}
 #auth-history summary {cursor:pointer; font-weight:600}
 #auth-events {max-height:16rem; overflow:auto; overflow-wrap:anywhere}
+
+.weekly-key { font-size: 12px; }
+.weekly-key .legend-item::before { content: ""; width: 18px; border-top: 3px solid var(--chart-1); }
+.weekly-key .used::before { height: 10px; border: 0; background: var(--chart-1); opacity: .35; }
+.weekly-key .capacity::before { height: 10px; border-top: 1px solid var(--muted); background: color-mix(in srgb,var(--muted) 10%,transparent); }
+#weekly-charts g:is(:hover, :focus-visible) .five-hour-capacity { stroke: var(--muted); }
+.weekly-key .limit::before { border-top: 2px solid var(--chart-2); }
+.weekly-key .pace::before { border-top: 2px dashed var(--destructive); }
+#weekly-charts g:is(:hover, :focus-visible) rect { fill-opacity: .18; stroke-opacity: 1; }
+#weekly-charts g:is(:hover, :focus-visible) rect[fill="var(--chart-1)"] { fill-opacity: .5; }
+#weekly-charts svg { min-width: 800px; }
+#weekly-charts svg > text { font-size: 13px; }
+.weekly-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; color: var(--primary); font-size: 16px; font-variant-numeric: tabular-nums; }
+#weekly-charts .quota-chart { height: auto; }
